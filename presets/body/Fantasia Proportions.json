@@ -1,0 +1,20 @@
+{
+  "heightCm": 162,
+  "gender": "female",
+  "shoulderWidthCm": 26,
+  "waistWidthCm": 40,
+  "visibility": {
+    "head": true,
+    "neck": true,
+    "torso": true,
+    "waistbox": true,
+    "arms": true,
+    "hands": true,
+    "legs": true,
+    "feet": true,
+    "lines": true,
+    "labels": true,
+    "grid": true
+  },
+  "armRotate": false
+}
