@@ -1751,6 +1751,10 @@
       <button class="btn-secondary" style="flex:1;" onclick="ghRefreshPresetList('body')">⟳ Refresh</button>
       <button class="btn-secondary" style="flex:1;" onclick="ghLoadPreset('body')">⬇ Load Selected</button>
     </div>
+    <div style="display:flex; gap:10px; margin-top:10px;">
+      <button class="btn-secondary" style="flex:1;" data-feedback="off" onclick="ghDuplicatePreset('body')">⧉ Duplicate</button>
+      <button class="btn-secondary" style="flex:1;" data-feedback="off" onclick="ghDeletePreset('body')">✕ Delete</button>
+    </div>
   </div>
 </div>
 
@@ -2430,6 +2434,8 @@
         <div class="export-grid">
           <button class="btn-xs" onclick="ghRefreshPresetList('face')">⟳ Refresh</button>
           <button class="btn-xs" onclick="ghLoadPreset('face')">⬇ Load Selected</button>
+          <button class="btn-xs" data-feedback="off" onclick="ghDuplicatePreset('face')">⧉ Duplicate</button>
+          <button class="btn-xs" data-feedback="off" onclick="ghDeletePreset('face')">✕ Delete</button>
         </div>
       </div>
     </div>
@@ -2803,71 +2809,144 @@ function ghB64ToUtf8(b64) { return decodeURIComponent(escape(atob((b64||'').repl
 // Name of the Height preset last loaded from / saved to GitHub (used to name Composition turntable images).
 let ghLoadedBodyPresetName = '';
 function ghFolderFor(kind) { const s=ghGetSettings(); return kind==='body'?s.bodyFolder:s.faceFolder; }
+// GitHub's contents API answers are cacheable by the browser. A stale answer hands back an old file
+// list / old sha, which is why a re-save of the same name could silently not take. Every call here
+// bypasses the cache and adds a throwaway query param.
+function ghPathUrl(s, path) { return `https://api.github.com/repos/${s.owner}/${s.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}`; }
+function ghReadUrl(s, path) { return `${ghPathUrl(s,path)}?ref=${encodeURIComponent(s.branch)}&_=${Date.now()}`; }
+function ghFetch(url, opts) { return fetch(url, Object.assign({ cache:'no-store' }, opts)); }
+function ghCleanName(raw) { return (raw||'').trim().replace(/\.json$/i,'').replace(/[\\/:*?"<>|]/g,'_'); }
+function ghNeedSettings(s) { if (!s.token||!s.owner||!s.repo) { alert('Enter your GitHub token, owner and repo first.'); return true; } return false; }
+function ghSelectEl(kind) { return document.getElementById(kind==='body'?'ghBodyPresetList':'ghFacePresetList'); }
+async function ghListPresets(kind) {
+  const s=ghGetSettings();
+  const resp=await ghFetch(ghReadUrl(s,ghFolderFor(kind)),{headers:ghHeaders(s.token)});
+  if (resp.status===404) return [];
+  if (!resp.ok) throw new Error(resp.statusText||('HTTP '+resp.status));
+  const files=await resp.json();
+  return (Array.isArray(files)?files:[]).filter(f=>f.type==='file'&&f.name.endsWith('.json'));
+}
+// GitHub paths are case-sensitive; match names ignoring case so "Lacey" overwrites "lacey" instead of making a twin.
+function ghFindPreset(files, name) { const want=(name+'.json').toLowerCase(); return files.find(f=>f.name.toLowerCase()===want)||null; }
+async function ghPutFile(s, path, contentB64, message, sha) {
+  const body={ message, content:contentB64, branch:s.branch };
+  if (sha) body.sha=sha;
+  const r=await ghFetch(ghPathUrl(s,path),{method:'PUT',headers:ghHeaders(s.token),body:JSON.stringify(body)});
+  if (!r.ok) { const e=await r.json().catch(()=>({})); throw new Error(e.message||r.statusText); }
+}
 async function ghSavePreset(kind) {
   const s=ghGetSettings();
-  if (!s.token||!s.owner||!s.repo) { alert('Enter your GitHub token, owner and repo first.'); return; }
+  if (ghNeedSettings(s)) return;
   const nameInput=document.getElementById(kind==='body'?'ghBodyPresetName':'ghFacePresetName');
-  let name=(nameInput?.value||'').trim();
+  let name=ghCleanName(nameInput?.value);
   if (!name) { alert('Enter a preset name.'); return; }
-  name=name.replace(/[\\/:*?"<>|]/g,'_');
   const state = kind==='body'?collectBodyState():collectFaceState();
   const folder=ghFolderFor(kind);
-  const path=`${folder}/${name}.json`;
   const btn=document.getElementById(kind==='body'?'ghBodySaveBtn':'ghFaceSaveBtn');
+  const btnText=btn?btn.textContent:'';
   if (btn){btn.disabled=true;btn.textContent='Saving…';}
   try {
-    const apiUrl=`https://api.github.com/repos/${s.owner}/${s.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}`;
-    let sha;
-    const getResp=await fetch(`${apiUrl}?ref=${encodeURIComponent(s.branch)}`,{headers:ghHeaders(s.token)});
-    if (getResp.ok) { const j=await getResp.json(); sha=j.sha; }
-    const body={ message:`Save ${kind} preset: ${name}`, content:ghUtf8ToB64(JSON.stringify(state,null,2)), branch:s.branch };
-    if (sha) body.sha=sha;
-    const putResp=await fetch(apiUrl,{method:'PUT',headers:ghHeaders(s.token),body:JSON.stringify(body)});
-    if (!putResp.ok) { const errj=await putResp.json().catch(()=>({})); throw new Error(errj.message||putResp.statusText); }
-    await ghRefreshPresetList(kind);
+    const files=await ghListPresets(kind);
+    const existing=ghFindPreset(files,name);
+    let path=`${folder}/${name}.json`, sha;
+    if (existing) {
+      name=existing.name.replace(/\.json$/i,'');
+      if (!confirm(`A preset named "${name}" already exists.\n\nOverwrite it with the current settings?`)) return;
+      path=existing.path; sha=existing.sha;
+    }
+    const content=ghUtf8ToB64(JSON.stringify(state,null,2));
+    const msg=`${existing?'Update':'Save'} ${kind} preset: ${name}`;
+    try { await ghPutFile(s,path,content,msg,sha); }
+    catch(err) {
+      if (!existing) throw err;
+      // sha was out of date (file changed meanwhile) — grab the newest and try once more
+      const again=ghFindPreset(await ghListPresets(kind),name);
+      await ghPutFile(s,path,content,msg,again&&again.sha);
+    }
+    if (nameInput) nameInput.value=name;
+    await ghRefreshPresetList(kind,path);
     if (kind==='body') ghLoadedBodyPresetName = name;
-    alert(`Saved "${name}" to GitHub (${folder}).`);
+    alert(`${existing?'Overwrote':'Saved'} "${name}" on GitHub (${folder}).`);
   } catch(err) { alert('GitHub save failed: '+err.message); }
-  if (btn){btn.disabled=false;btn.textContent='⬆ Save to GitHub';}
+  finally { if (btn){btn.disabled=false;btn.textContent=btnText||'⬆ Save to GitHub';} }
 }
-async function ghRefreshPresetList(kind) {
+async function ghRefreshPresetList(kind, selectPath) {
   const s=ghGetSettings();
-  const sel=document.getElementById(kind==='body'?'ghBodyPresetList':'ghFacePresetList');
+  const sel=ghSelectEl(kind);
   if (!sel) return;
   if (!s.token||!s.owner||!s.repo) { sel.innerHTML='<option value="">(enter GitHub settings)</option>'; return; }
-  const folder=ghFolderFor(kind);
-  const apiUrl=`https://api.github.com/repos/${s.owner}/${s.repo}/contents/${folder.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(s.branch)}`;
+  const keep=selectPath||sel.value;
   sel.innerHTML='<option value="">Loading…</option>';
   try {
-    const resp=await fetch(apiUrl,{headers:ghHeaders(s.token)});
-    if (resp.status===404) { sel.innerHTML='<option value="">(no presets yet)</option>'; return; }
-    if (!resp.ok) throw new Error(resp.statusText);
-    const files=await resp.json();
-    const jsonFiles=(Array.isArray(files)?files:[]).filter(f=>f.type==='file'&&f.name.endsWith('.json'));
+    const jsonFiles=await ghListPresets(kind);
     if (!jsonFiles.length) { sel.innerHTML='<option value="">(no presets yet)</option>'; return; }
     sel.innerHTML='<option value="">— Choose preset —</option>'+jsonFiles.map(f=>`<option value="${f.path}">${f.name.replace(/\.json$/,'')}</option>`).join('');
+    if (keep && jsonFiles.some(f=>f.path===keep)) sel.value=keep;
   } catch(err) { sel.innerHTML='<option value="">(error loading — check settings)</option>'; console.error(err); }
 }
 async function ghLoadPreset(kind) {
   const s=ghGetSettings();
-  const sel=document.getElementById(kind==='body'?'ghBodyPresetList':'ghFacePresetList');
+  const sel=ghSelectEl(kind);
   const path=sel?.value;
   if (!path) { alert('Choose a preset to load.'); return; }
-  if (!s.token||!s.owner||!s.repo) { alert('Enter your GitHub token, owner and repo first.'); return; }
+  if (ghNeedSettings(s)) return;
   try {
-    const apiUrl=`https://api.github.com/repos/${s.owner}/${s.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(s.branch)}`;
-    const resp=await fetch(apiUrl,{headers:ghHeaders(s.token)});
+    const resp=await ghFetch(ghReadUrl(s,path),{headers:ghHeaders(s.token)});
     if (!resp.ok) throw new Error(resp.statusText);
     const j=await resp.json();
     const text=ghB64ToUtf8(j.content);
     const state=JSON.parse(text);
-    if (kind==='body') {
-      applyBodyState(state);
-      const opt = sel && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex] : null;
-      ghLoadedBodyPresetName = (opt && opt.value === path ? opt.textContent : decodeURIComponent(path.split('/').pop()).replace(/\.json$/i,'')).trim();
-    } else applyFaceState(state);
+    const opt = sel && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex] : null;
+    const label = (opt && opt.value === path ? opt.textContent : decodeURIComponent(path.split('/').pop()).replace(/\.json$/i,'')).trim();
+    if (kind==='body') { applyBodyState(state); ghLoadedBodyPresetName = label; }
+    else applyFaceState(state);
+    // Put the name in the Preset Name box so Save overwrites this preset (it will ask first).
+    const nameInput=document.getElementById(kind==='body'?'ghBodyPresetName':'ghFacePresetName');
+    if (nameInput) nameInput.value=label;
     alert('Preset loaded.');
   } catch(err) { alert('GitHub load failed: '+err.message); }
+}
+async function ghDeletePreset(kind) {
+  const s=ghGetSettings();
+  const sel=ghSelectEl(kind);
+  const path=sel?.value;
+  if (!path) { alert('Choose a preset to delete.'); return; }
+  if (ghNeedSettings(s)) return;
+  const label=sel.options[sel.selectedIndex].textContent;
+  if (!confirm(`Delete the preset "${label}" from GitHub?\n\n(It stays in your repo's git history.)`)) return;
+  try {
+    const r=await ghFetch(ghReadUrl(s,path),{headers:ghHeaders(s.token)});
+    if (!r.ok) throw new Error(r.statusText);
+    const j=await r.json();
+    const d=await ghFetch(ghPathUrl(s,path),{method:'DELETE',headers:ghHeaders(s.token),
+      body:JSON.stringify({ message:`Delete ${kind} preset: ${label}`, sha:j.sha, branch:s.branch })});
+    if (!d.ok) { const e=await d.json().catch(()=>({})); throw new Error(e.message||d.statusText); }
+    await ghRefreshPresetList(kind);
+    alert(`Deleted "${label}".`);
+  } catch(err) { alert('GitHub delete failed: '+err.message); }
+}
+async function ghDuplicatePreset(kind) {
+  const s=ghGetSettings();
+  const sel=ghSelectEl(kind);
+  const path=sel?.value;
+  if (!path) { alert('Choose a preset to duplicate.'); return; }
+  if (ghNeedSettings(s)) return;
+  const label=sel.options[sel.selectedIndex].textContent;
+  const name=ghCleanName(prompt('Name for the duplicate:', `${label} copy`));
+  if (!name) return;
+  try {
+    const files=await ghListPresets(kind);
+    const existing=ghFindPreset(files,name);
+    if (existing && existing.path===path) { alert('Pick a different name for the duplicate.'); return; }
+    if (existing && !confirm(`A preset named "${existing.name.replace(/\.json$/i,'')}" already exists.\n\nOverwrite it?`)) return;
+    const r=await ghFetch(ghReadUrl(s,path),{headers:ghHeaders(s.token)});
+    if (!r.ok) throw new Error(r.statusText);
+    const j=await r.json();
+    const target=existing?existing.path:`${ghFolderFor(kind)}/${name}.json`;
+    await ghPutFile(s,target,(j.content||'').replace(/\n/g,''),`Duplicate ${kind} preset: ${label} -> ${name}`,existing&&existing.sha);
+    await ghRefreshPresetList(kind,target);
+    alert(`Duplicated "${label}" as "${name}".`);
+  } catch(err) { alert('GitHub duplicate failed: '+err.message); }
 }
 ghSyncSettingsUI();
 
