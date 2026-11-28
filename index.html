@@ -2834,6 +2834,8 @@ async function ghPutFile(s, path, contentB64, message, sha) {
   const r=await ghFetch(ghPathUrl(s,path),{method:'PUT',headers:ghHeaders(s.token),body:JSON.stringify(body)});
   if (!r.ok) { const e=await r.json().catch(()=>({})); throw new Error(e.message||r.statusText); }
 }
+// Saved/loaded face presets name the downloaded image (the Filename field stays editable).
+function ghUseAsFaceFilename(name) { const f=document.getElementById('faceFilename'); if (f && name) f.value=name; }
 async function ghSavePreset(kind) {
   const s=ghGetSettings();
   if (ghNeedSettings(s)) return;
@@ -2864,6 +2866,7 @@ async function ghSavePreset(kind) {
       await ghPutFile(s,path,content,msg,again&&again.sha);
     }
     if (nameInput) nameInput.value=name;
+    if (kind==='face') ghUseAsFaceFilename(name);
     await ghRefreshPresetList(kind,path);
     if (kind==='body') ghLoadedBodyPresetName = name;
     alert(`${existing?'Overwrote':'Saved'} "${name}" on GitHub (${folder}).`);
@@ -2903,6 +2906,7 @@ async function ghLoadPreset(kind) {
     // Put the name in the Preset Name box so Save overwrites this preset (it will ask first).
     const nameInput=document.getElementById(kind==='body'?'ghBodyPresetName':'ghFacePresetName');
     if (nameInput) nameInput.value=label;
+    if (kind==='face') ghUseAsFaceFilename(label);
     alert('Preset loaded.');
   } catch(err) { alert('GitHub load failed: '+err.message); }
 }
