@@ -16,5 +16,10 @@
     "labels": true,
     "grid": true
   },
-  "armRotate": false
+  "armRotate": false,
+  "depth": {
+    "head": 1.1,
+    "body": 0.6,
+    "waistline": 100
+  }
 }
