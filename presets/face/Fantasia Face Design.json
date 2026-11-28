@@ -3,30 +3,30 @@
   "chinPoints": 3,
   "innerSlack": 10,
   "nose": {
-    "widthRatio": 3.5,
-    "heightRatio": 1,
-    "shapeWidth": 80,
-    "shapeHeight": 100,
+    "widthRatio": 4,
+    "heightRatio": 0.5,
+    "shapeWidth": 35,
+    "shapeHeight": 165,
     "offsetX": 0,
-    "offsetY": 43,
-    "shape": "hawk",
+    "offsetY": 57,
+    "shape": "water-droplet",
     "sideWidthRatio": 0.5,
-    "sideTipX": 90,
-    "sideTipY": 65,
+    "sideTipX": 50,
+    "sideTipY": 75,
     "sideShape": "straight-bridge"
   },
   "brow": {
-    "shape": "straight",
-    "rotation": 9,
+    "shape": "thin",
+    "rotation": -4,
     "thickness": 0.1
   },
   "eyes": {
-    "shape": "droopy",
+    "shape": "crescent",
     "heightRatio": 1,
     "flipRight": true,
     "rotate180": true,
     "scaleX": 100,
-    "scaleY": 41,
+    "scaleY": 71,
     "offsetX": 0,
     "offsetY": -25,
     "ptsEnabled": false,
@@ -52,7 +52,7 @@
     "layers": [
       {
         "id": 2,
-        "shape": "dilated",
+        "shape": "flower",
         "sizeW": 125,
         "sizeH": 150,
         "posY": 45,
@@ -90,5 +90,11 @@
         "ny": 0.987
       }
     ]
+  },
+  "canvas": {
+    "left": 50,
+    "right": 50,
+    "top": 0,
+    "bottom": 0
   }
 }
