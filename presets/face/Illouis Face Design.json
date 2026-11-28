@@ -1,0 +1,100 @@
+{
+  "prominentFace": 60,
+  "chinPoints": 3,
+  "innerSlack": 10,
+  "nose": {
+    "widthRatio": 4,
+    "heightRatio": 1.5,
+    "shapeWidth": 100,
+    "shapeHeight": 95,
+    "offsetX": 0,
+    "offsetY": 13,
+    "shape": "hawk",
+    "sideWidthRatio": 0.5,
+    "sideTipX": 90,
+    "sideTipY": 65,
+    "sideShape": "straight-bridge"
+  },
+  "brow": {
+    "shape": "thin",
+    "rotation": 6,
+    "thickness": 0.4
+  },
+  "eyes": {
+    "shape": "tareme",
+    "heightRatio": 0.4,
+    "flipRight": false,
+    "rotate180": false,
+    "scaleX": 100,
+    "scaleY": 100,
+    "offsetX": 0,
+    "offsetY": -18,
+    "ptsEnabled": false,
+    "ptCount": 8,
+    "curveMode": "smooth",
+    "ptScaleX": 100,
+    "ptScaleY": 100,
+    "ptOffsetX": 0,
+    "ptOffsetY": 0,
+    "customPoints": []
+  },
+  "ears": {
+    "shape": "pointed",
+    "width": 36,
+    "height": 144,
+    "vertPos": 56,
+    "horizPos": -16,
+    "rotation": -24,
+    "visible": true
+  },
+  "iris": {
+    "widthRatio": 3,
+    "layers": [
+      {
+        "id": 2,
+        "shape": "leaf",
+        "sizeW": 45,
+        "sizeH": 100,
+        "posY": 45,
+        "posX": 40,
+        "rotate180": false,
+        "flipRight": false
+      }
+    ]
+  },
+  "mouth": {
+    "shape": "lips-full",
+    "offsetY": 1,
+    "widthPct": 80
+  },
+  "chin": {
+    "segShapes": [
+      "straight",
+      "curved",
+      "curved"
+    ],
+    "segCurvatures": [
+      100,
+      100,
+      100
+    ],
+    "handles": [
+      {
+        "label": "P2",
+        "nx": 0.1299,
+        "ny": 0.7429
+      },
+      {
+        "label": "P3",
+        "nx": 0.2574,
+        "ny": 0.8912
+      }
+    ]
+  },
+  "canvas": {
+    "left": 25,
+    "right": 25,
+    "top": 0,
+    "bottom": 0
+  }
+}
