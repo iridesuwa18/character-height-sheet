@@ -2738,6 +2738,8 @@ function collectBodyState() {
     waistWidthCm: document.getElementById('waistWidthInput').value!==''?parseFloat(document.getElementById('waistWidthInput').value):null,
     visibility: vis,
     armRotate: document.getElementById('opt-armrotate')?.checked||false,
+    // 3D depth panel: head / body depth multipliers and the waistline pinch %
+    depth: { head: headDepthMult, body: bodyDepthMult, waistline: waistlinePct },
   };
 }
 function applyBodyState(s) {
@@ -2754,6 +2756,23 @@ function applyBodyState(s) {
   }
   const armCb=document.getElementById('opt-armrotate');
   if (armCb) { armCb.checked=!!s.armRotate; applyArmRotation(); }
+  // Depth sliders (older presets have no "depth" entry and leave the sliders alone).
+  // Set the values + sliders here; generateHeight() below rebuilds the 3D body once.
+  if (s.depth) {
+    const setDepth = (sliderId, valId, v, fmt) => {
+      if (v==null || isNaN(parseFloat(v))) return null;
+      const n=parseFloat(v), sl=document.getElementById(sliderId), vl=document.getElementById(valId);
+      if (sl) sl.value=n;
+      if (vl) vl.textContent=fmt(n);
+      return n;
+    };
+    const h=setDepth('depth-head','depth-head-val',s.depth.head,n=>n.toFixed(1)+'×');
+    const b=setDepth('depth-body','depth-body-val',s.depth.body,n=>n.toFixed(1)+'×');
+    const w=setDepth('waistline-pct','waistline-pct-val',s.depth.waistline,n=>Math.round(n)+'%');
+    if (h!=null) headDepthMult=h;
+    if (b!=null) bodyDepthMult=b;
+    if (w!=null) waistlinePct=w;
+  }
   generateHeight();
 }
 
