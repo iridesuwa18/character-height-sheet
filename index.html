@@ -2347,6 +2347,25 @@
           </div>
         </div>
         <div class="ctrl-row cols-1" style="margin-bottom:4px;">
+          <span class="ctrl-label" style="margin-bottom:4px;">Expand Canvas (extra px)</span>
+        </div>
+        <div class="ctrl-row cols-2" style="margin-bottom:8px;">
+          <div class="ctrl-group"><span class="ctrl-label">Left</span>
+            <input type="number" id="faceExpandL" value="0" min="0" max="600" step="10" oninput="onFaceExpandInput()" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:'Space Mono',monospace;font-size:13px;padding:8px 10px;width:100%;"/></div>
+          <div class="ctrl-group"><span class="ctrl-label">Right</span>
+            <input type="number" id="faceExpandR" value="0" min="0" max="600" step="10" oninput="onFaceExpandInput()" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:'Space Mono',monospace;font-size:13px;padding:8px 10px;width:100%;"/></div>
+          <div class="ctrl-group"><span class="ctrl-label">Top</span>
+            <input type="number" id="faceExpandT" value="0" min="0" max="600" step="10" oninput="onFaceExpandInput()" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:'Space Mono',monospace;font-size:13px;padding:8px 10px;width:100%;"/></div>
+          <div class="ctrl-group"><span class="ctrl-label">Bottom</span>
+            <input type="number" id="faceExpandB" value="0" min="0" max="600" step="10" oninput="onFaceExpandInput()" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:'Space Mono',monospace;font-size:13px;padding:8px 10px;width:100%;"/></div>
+        </div>
+        <div class="export-grid" style="margin-bottom:6px;">
+          <button class="btn-xs full" onclick="setFaceCanvasExpand(null)" data-feedback="Canvas back to default size">↺ Default Canvas Size</button>
+        </div>
+        <p style="font-size:9px;color:var(--muted);font-family:'Space Mono',monospace;margin:0 0 14px;line-height:1.5;text-transform:uppercase;letter-spacing:0.06em;">
+          Adds blank room around the face (head stays the same size) · saved in presets · all 0 = default size
+        </p>
+        <div class="ctrl-row cols-1" style="margin-bottom:4px;">
           <span class="ctrl-label" style="margin-bottom:4px;">Download Image</span>
         </div>
         <div class="export-grid" style="margin-bottom:14px;">
@@ -2434,7 +2453,7 @@
       <canvas id="faceCanvas"></canvas>
     </div>
     <div style="font-size:9px;color:var(--muted);text-align:center;font-family:'Space Mono',monospace;text-transform:uppercase;letter-spacing:0.08em;padding:8px 0 4px;">
-      Gold handles = chin · Segment dots = curvature
+      Gold handles = chin · Segment dots = curvature · Right-click or hold any field = reset it
     </div>
   </div>
 
@@ -2882,6 +2901,9 @@ function switchTab(tab) {
 let faceInited=false, faceCanvas, faceCtx, faceWrap;
 const DPR=window.devicePixelRatio||1, PAD=40;
 let fW, fH, headW, headH, headX, headY, neckW, neckH, neckX, neckY, fringeY;
+// Default (un-expanded) canvas size, and the extra blank space added on each side.
+let fBaseW, fBaseH, faceExpand = {l:0, r:0, t:0, b:0};
+const FACE_EXPAND_MAX = 600;
 let chinHandles=[];
 
 let segCurvatures = [];
@@ -2891,20 +2913,11 @@ function initFace() {
   if (faceInited) return; faceInited=true;
   faceCanvas=document.getElementById('faceCanvas');
   faceWrap=document.getElementById('faceWrap');
-  fW=faceWrap.clientWidth||360;
-  fH=Math.round(fW*6/5)+PAD*2+Math.round(fW*0.28);
-  faceWrap.style.height=fH+'px';
-  faceCanvas.style.width=fW+'px'; faceCanvas.style.height=fH+'px';
-  faceCanvas.width=fW*DPR; faceCanvas.height=fH*DPR;
-  faceCtx=faceCanvas.getContext('2d'); faceCtx.scale(DPR,DPR);
-  // Init mini HUD canvas
-  const miniCanvas=document.getElementById('faceMiniCanvas');
-  const hudW=118; // inner pixel width of HUD canvas
-  const hudScale=hudW/fW;
-  miniCanvas.width=Math.round(fW*DPR*hudScale);
-  miniCanvas.height=Math.round(fH*DPR*hudScale);
-  miniCanvas.style.width=hudW+'px';
-  miniCanvas.style.height=Math.round(fH*hudScale)+'px';
+  fBaseW=faceWrap.clientWidth||360;
+  fBaseH=Math.round(fBaseW*6/5)+PAD*2+Math.round(fBaseW*0.28);
+  faceCtx=faceCanvas.getContext('2d');
+  readFaceExpandInputs();
+  layoutFaceCanvas();
   document.getElementById('faceMiniHud').classList.add('visible');
   computeFaceGeometry();  initShapePickers();
   initIrisLayers();
@@ -2915,8 +2928,66 @@ function initFace() {
   setupCurvePopup();
   initFaceNavObserver();
 }
+// ── Canvas expansion ──────────────────────────────────────────────
+// The head box keeps its default size; the canvas just grows by faceExpand.{l,r,t,b} px
+// around it. All zeros = the default canvas, exactly as before.
+function readFaceExpandInputs() {
+  const g = id => { const v = Math.round(parseFloat(document.getElementById(id)?.value)); return isNaN(v) ? 0 : Math.max(0, Math.min(FACE_EXPAND_MAX, v)); };
+  faceExpand = { l:g('faceExpandL'), r:g('faceExpandR'), t:g('faceExpandT'), b:g('faceExpandB') };
+}
+function layoutFaceCanvas() {
+  const ex = faceExpand;
+  fW = fBaseW + ex.l + ex.r;
+  fH = fBaseH + ex.t + ex.b;
+  faceWrap.style.width = (ex.l + ex.r) ? fW + 'px' : '100%';
+  faceWrap.style.height = fH + 'px';
+  const sp = document.getElementById('sec-preview');
+  if (sp) sp.style.overflowX = (ex.l + ex.r) ? 'auto' : '';   // a wider canvas scrolls sideways
+  faceCanvas.style.width = fW + 'px'; faceCanvas.style.height = fH + 'px';
+  faceCanvas.width = fW * DPR; faceCanvas.height = fH * DPR;   // resizing clears the canvas + transform
+  faceCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  // mini HUD preview
+  const miniCanvas = document.getElementById('faceMiniCanvas');
+  if (miniCanvas) {
+    const hudW = 118, hudScale = hudW / fW;
+    miniCanvas.width = Math.round(fW * DPR * hudScale);
+    miniCanvas.height = Math.round(fH * DPR * hudScale);
+    miniCanvas.style.width = hudW + 'px';
+    miniCanvas.style.height = Math.round(fH * hudScale) + 'px';
+  }
+}
+// v = {left,right,top,bottom} (any may be missing) or null for the default size.
+function setFaceCanvasExpand(v, syncInputs = true) {
+  const n = x => Math.max(0, Math.min(FACE_EXPAND_MAX, Math.round(parseFloat(x)) || 0));
+  const nx = { l:n(v&&v.left), r:n(v&&v.right), t:n(v&&v.top), b:n(v&&v.bottom) };
+  if (syncInputs) {
+    [['faceExpandL',nx.l],['faceExpandR',nx.r],['faceExpandT',nx.t],['faceExpandB',nx.b]].forEach(([id,val]) => {
+      const el = document.getElementById(id); if (el) el.value = val;
+    });
+  }
+  if (!faceInited) return;                      // initFace() reads the inputs when it first runs
+  const oldX = headX, oldY = headY;
+  faceExpand = nx;
+  layoutFaceCanvas(); computeFaceGeometry();
+  const dx = headX - oldX, dy = headY - oldY;   // keep chin handles attached to the head
+  if (dx || dy) chinHandles.forEach(h => { h.x += dx; h.y += dy; });
+  if (typeof closeCurvePopup === 'function') closeCurvePopup();
+  drawFace(); renderChinHandles(); updateEyePointHandlePositions();
+  if (boxDragMode) buildBoxHandles();
+}
+function onFaceExpandInput() {
+  const g = id => document.getElementById(id)?.value;
+  setFaceCanvasExpand({ left:g('faceExpandL'), right:g('faceExpandR'), top:g('faceExpandT'), bottom:g('faceExpandB') }, false);
+}
+// Default position (in % of head box) of a chin point field; used by the reset-to-default gesture.
+function faceChinPointDefault(pid, axis) {
+  const pts = parseInt(document.getElementById('chinPoints').value) || 2;
+  const h = buildDefaultChinHandles(pts).find(x => x.id === `${pid}-left`);
+  if (!h) return null;
+  return axis === 'x' ? +(((h.x-headX)/headW)*100).toFixed(1) : +(((h.y-headY)/headH)*100).toFixed(1);
+}
 function computeFaceGeometry() {
-  headW=fW-PAD*2; headH=headW*6/5; headX=PAD; headY=PAD;
+  headW=fBaseW-PAD*2; headH=headW*6/5; headX=PAD+faceExpand.l; headY=PAD+faceExpand.t;
   neckW=headW/3; neckH=headH/4; neckX=headX+headW/2-neckW/2; neckY=headY+headH;
   fringeY=headY+headH*1/5;
 }
@@ -2925,6 +2996,7 @@ const FACE_PRESETS = {
   'adult-female': { prominentFace:55, chinPoints:2, segments:['curved','curved'], noseWidthRatio:3, noseHeightRatio:1.25, eyeHeightRatio:1, irisWidthRatio:1.5 }
 };
 function resetFaceDefaults() {
+  setFaceCanvasExpand(null);
   document.getElementById('facePreset').value='';
   document.getElementById('prominentFace').value=50;
   document.getElementById('chinPoints').value=2;
@@ -5274,7 +5346,7 @@ function drawBrow(ctx, shape, x, y, w, h, rotation) {
 // ═══════════════════════════════════════
 // JSON EXPORT / IMPORT
 // ═══════════════════════════════════════
-function collectFaceState() {
+function _collectFaceStateBase() {
   const chinPts = parseInt(document.getElementById('chinPoints').value)||2;
   const segShapes=[], segCurvatureVals=[];
   for(let i=0;i<chinPts;i++){const sel=document.getElementById(`segShape-${i}`);segShapes.push(sel?sel.value:'curved');segCurvatureVals.push(segCurvatures[i]!==undefined?segCurvatures[i]:100);}
@@ -5313,6 +5385,13 @@ function collectFaceState() {
   };
 }
 
+function collectFaceState() {
+  const st = _collectFaceStateBase();
+  const ex = faceExpand;
+  if (ex.l || ex.r || ex.t || ex.b) st.canvas = { left:ex.l, right:ex.r, top:ex.t, bottom:ex.b };   // omitted = default size
+  return st;
+}
+
 function exportFaceJSON() {
   if (!faceInited){alert('Open the Face tab first!');return;}
   const state = collectFaceState();
@@ -5334,6 +5413,7 @@ function importFaceJSON(event) {
 }
 function applyFaceState(s) {
       if (!faceInited) initFace();
+      setFaceCanvasExpand(s.canvas || null);   // presets without a canvas entry use the default size
       const setV = (id,v) => { const el=document.getElementById(id); if(el&&v!==undefined) el.value=v; };
       const setCb = (id,v) => { const el=document.getElementById(id); if(el&&v!==undefined) el.checked=!!v; };
       const setShape = (pickerId, hiddenId, val) => {
@@ -5573,6 +5653,7 @@ function importFaceExcel(event) {
   'js/composition-panel.js',
   'js/joint-github-sync.js',
   'js/button-feedback.js',
+  'js/reset-defaults.js',
   'js/3d-init.js',
 ].forEach(src => document.write('<script src="' + src + '?v=' + Date.now() + '"><\/script>'));
 </script>

@@ -43,3 +43,17 @@ key, section and set name; several words must all match) and a set dropdown to s
 The file list comes from the GitHub API (one request per launch; last list cached in the browser as a
 fallback). With a token saved, files are read via the API so you always see your latest save; without one,
 visitors read the site's own copy (no API rate limit).
+
+## Face tab: expandable canvas & reset-to-default
+
+**Expand Canvas** (Face tab → File section, under Filename): *Left / Right / Top / Bottom* add blank px around the
+face. The head box keeps its default size, so the face doesn't change, you just get more room (hair, accessories…).
+All zeros = the normal canvas. Downloads (JPEG/PNG/B&W) use the expanded size.
+- Saved with face presets / JSON as `"canvas": {"left":0,"right":0,"top":0,"bottom":0}`.
+- A preset with **no** `canvas` entry (all existing ones) loads at the default size.
+- **↺ Default Canvas Size** resets it; the existing **↺ Defaults** button does too.
+
+**Reset a field:** right-click it (or press and hold ~0.6 s on touch/mouse) to put it back to its default.
+Works on sliders, number boxes, checkboxes, dropdowns, shape pickers, iris layer fields and chin point X/Y.
+Pressing a field's label works too. Dropdowns on desktop: use right-click. Code: `js/reset-defaults.js`
+(add a selector to `SCOPES` there to enable it on other tabs; `data-default="…"` overrides a field's default).
