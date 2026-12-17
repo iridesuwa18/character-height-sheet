@@ -654,6 +654,8 @@ function compSyncUI3D() {
   const zr = $('cpZoom') && $('cpZoom').closest('.cp-row'); if (zr) zr.classList.toggle('dim', S.fits || mustOn);
   if ($('cpAimMustLab')) $('cpAimMustLab').classList.toggle('dim', S.fits);
   if ($('cpAimMust')) $('cpAimMust').disabled = S.fits;
+  if ($('cpAimMustLab')) $('cpAimMustLab').classList.toggle('on', !!S.aimMust);
+  if ($('cpAimMustState')) $('cpAimMustState').textContent = S.aimMust ? 'ON' : 'OFF';
   Object.keys(compLocks3D).forEach(k => {
     const b = $('cpLock_' + k); if (!b) return;
     b.classList.toggle('on', compLocks3D[k]);
@@ -692,6 +694,31 @@ function compBuildUI3D() {
   const aimOpts = '<option value="">None</option>' + COMP_AIM_PARTS_3D.map(p => `<option value="${p.id}">${p.label}</option>`).join('');
   const presetOpts = COMP_SIZE_PRESETS_3D.map(p => `<option value="${p.id}">${p.label}</option>`).join('') + '<option value="custom">Custom</option>';
 
+  // Checkbox styling lives here (not in index.html): the page's global `input { width:100%; padding:10px 12px }`
+  // rule otherwise stretches a checkbox into a long empty box that doesn't look clickable or show on/off.
+  if (!document.getElementById('cpCheckStyle')) {
+    const st = document.createElement('style');
+    st.id = 'cpCheckStyle';
+    st.textContent = `
+      #jeCompSheet .cp-check { display: flex; align-items: center; gap: 10px; margin-top: 6px; padding: 8px 10px; min-height: 40px;
+        background: var(--surface); border: 1px solid var(--border); border-radius: 8px; cursor: pointer; user-select: none;
+        -webkit-tap-highlight-color: transparent; text-transform: none; letter-spacing: 0; font-size: 11px; line-height: 1.35; color: var(--text); }
+      #jeCompSheet .cp-check.on { border-color: var(--accent-gold); background: rgba(240,192,64,0.12); }
+      #jeCompSheet .cp-check.dim { opacity: 0.45; cursor: not-allowed; }
+      #jeCompSheet .cp-check input[type=checkbox] { -webkit-appearance: none; appearance: none; flex: 0 0 22px; width: 22px; height: 22px;
+        min-width: 22px; margin: 0; padding: 0; border: 2px solid var(--muted); border-radius: 6px; background: transparent;
+        position: relative; cursor: inherit; transition: background 0.12s, border-color 0.12s; }
+      #jeCompSheet .cp-check input[type=checkbox]:checked { background: var(--accent-gold); border-color: var(--accent-gold); }
+      #jeCompSheet .cp-check input[type=checkbox]:checked::after { content: ''; position: absolute; left: 6px; top: 1px; width: 5px; height: 11px;
+        border: solid #0d0d0f; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
+      #jeCompSheet .cp-check .cp-check-txt { flex: 1 1 auto; min-width: 0; }
+      #jeCompSheet .cp-check .cp-check-state { flex: 0 0 auto; font-size: 9px; font-weight: 700; padding: 2px 6px; border-radius: 4px;
+        border: 1px solid var(--border); color: var(--muted); }
+      #jeCompSheet .cp-check.on .cp-check-state { border-color: var(--accent-gold); color: var(--accent-gold); }
+    `;
+    document.head.appendChild(st);
+  }
+
   const frame = document.createElement('div');
   frame.id = 'jeCompFrame'; frame.innerHTML = '<span></span>'; frame.style.display = 'none';
   const blocker = document.createElement('div');
@@ -718,7 +745,7 @@ function compBuildUI3D() {
         <div class="cp-ctl cp-seg"><button type="button" class="je-mode-btn" id="cpFitsYes" onclick="compSet3D('fits', true)">Yes</button><button type="button" class="je-mode-btn" id="cpFitsNo" onclick="compSet3D('fits', false)">No</button></div>`)}
       ${row('Body part aim (up to 2)', 'aim', `
         <div class="cp-ctl"><select id="cpAim0" onchange="compSet3D('aim0', this.value)">${aimOpts}</select><select id="cpAim1" onchange="compSet3D('aim1', this.value)">${aimOpts}</select></div>
-        <label class="cp-check" id="cpAimMustLab"><input type="checkbox" id="cpAimMust" onchange="compSet3D('aimMust', this.checked)"><span>Must include both parts (always the full span, e.g. head to waist)</span></label>`, 'data-dep="nofit"')}
+        <label class="cp-check" id="cpAimMustLab"><input type="checkbox" id="cpAimMust" onchange="compSet3D('aimMust', this.checked)"><span class="cp-check-txt">Must include both parts (always the full span, e.g. head to waist)</span><span class="cp-check-state" id="cpAimMustState">OFF</span></label>`, 'data-dep="nofit"')}
       ${row('Zoom (%)', 'zoom', `<div class="cp-ctl">${slider('cpZoom', 'zoom', 0, 500)}</div>`, 'data-dep="nofit"')}
       ${row('Pan X', 'panX', `<div class="cp-ctl">${slider('cpPanX', 'panX', -100, 100)}</div>`, 'data-dep="nofit"')}
       ${row('Pan Y', 'panY', `<div class="cp-ctl">${slider('cpPanY', 'panY', -100, 100)}</div>`, 'data-dep="nofit"')}
