@@ -5,6 +5,8 @@
 // a set of options: canvas size, 2D canvas rotation, fit-to-canvas, body-part
 // aim (1–2 parts), zoom, pan and model rotation. Generate applies the draft
 // settings; Randomise rolls every UNLOCKED option and then generates.
+// Pan X / Pan Y and model rotation X / Y / Z each have their own lock. "Must include both parts" (aimMust)
+// keeps the whole aim span (e.g. head → waist) in view, so zoom/pan can never crop it down to e.g. head + shoulder.
 //
 // How it works (nothing in the body/pose code is touched):
 //  • The scene is rendered only inside a letterboxed frame (scissor + viewport)
@@ -73,6 +75,7 @@ const compState3D = {
   rot: 0,                    // canvas rotation 0..360 (2D, clockwise)
   fits: true,                // model fits to canvas
   aim: ['', ''],             // up to two body-part ids (only when fits = false)
+  aimMust: false,            // true = the view must always contain the whole aim span (e.g. head AND waist); false = zoom/pan may land anywhere within it
   zoom: 0,                   // % closer than the fitted framing
   panX: 0, panY: 0,          // -100..100 across the available travel
   mrx: 0, mry: 0, mrz: 0,    // model rotation X/Y/Z, degrees
@@ -85,7 +88,8 @@ const compState3D = {
 // Locks stop Randomise from changing an option. Canvas size starts locked so
 // the A4 default isn't thrown away on the first Randomise — unlock it to
 // randomise between the size presets.
-const compLocks3D = { size: true, rot: false, fits: false, aim: false, zoom: false, pan: false, mrot: false };
+// Pan X/Y and model rotation X/Y/Z each have their own lock.
+const compLocks3D = { size: true, rot: false, fits: false, aim: false, zoom: false, panX: false, panY: false, mrx: false, mry: false, mrz: false };
 
 // ── Geometry helpers ────────────────────────────────────────────────────────
 
@@ -262,16 +266,21 @@ function compPositionCamera3D(s) {
   const qCam = qModel.clone().invert().multiply(qRoll);
 
   const fit = compFit3D(pts, qCam, aspect, COMP_MARGIN_3D);
-  const zoom = s.fits ? 0 : Math.max(0, s.zoom);
+  // aimMust: the whole aim span stays in view, so zoom can't crop it (no closer than the fitted framing).
+  const must = !s.fits && !!s.aimMust && s.aim.some(Boolean);
+  const zoom = (s.fits || must) ? 0 : Math.max(0, s.zoom);
   const dz = Math.max(fit.d / (1 + zoom / 100), 0.5);
   const A = fit.A.clone();
   if (!s.fits) {
     // Travel per axis = the larger of (a) how much bigger the framed region is than the zoomed view and
     // (b) a share of the region that grows with zoom. (b) keeps the slider alive on an axis where the
     // region is narrower than the view (e.g. a standing body in a wide canvas); at 0% zoom both are 0.
+    // In aimMust mode pan only uses the spare room (view bigger than the span), so the span never leaves the view.
     const share = Math.min(1, zoom / 100);
-    const slackX = Math.max(0, fit.Hx - dz * fit.tanH * aspect, fit.Hx * share);
-    const slackY = Math.max(0, fit.Hy - dz * fit.tanH, fit.Hy * share);
+    const slackX = must ? Math.max(0, dz * fit.tanH * aspect * (1 - COMP_MARGIN_3D) - fit.Hx)
+                        : Math.max(0, fit.Hx - dz * fit.tanH * aspect, fit.Hx * share);
+    const slackY = must ? Math.max(0, dz * fit.tanH * (1 - COMP_MARGIN_3D) - fit.Hy)
+                        : Math.max(0, fit.Hy - dz * fit.tanH, fit.Hy * share);
     A.addScaledVector(fit.r, (s.panX / 100) * slackX).addScaledVector(fit.u, (s.panY / 100) * slackY);
   }
   camera3D.aspect = aspect;
@@ -562,13 +571,18 @@ function randomiseComposition3D() {
       const ids = COMP_AIM_PARTS_3D.map(p => p.id);
       const a = ids[rnd(0, ids.length - 1)];
       let b = '';
-      if (rnd(0, 1) === 1) { do { b = ids[rnd(0, ids.length - 1)]; } while (b === a); }
+      // Must-span mode needs two parts (a span), otherwise it is a coin flip like before.
+      if (S.aimMust || rnd(0, 1) === 1) { do { b = ids[rnd(0, ids.length - 1)]; } while (b === a); }
       S.aim = [a, b];
     }
-    if (!L.zoom) S.zoom = rnd(0, 500);
-    if (!L.pan) { S.panX = rnd(-100, 100); S.panY = rnd(-100, 100); }
+    // Must-span mode never zooms in past the fitted framing, so zoom stays 0 there.
+    if (!L.zoom) S.zoom = (S.aimMust && S.aim.some(Boolean)) ? 0 : rnd(0, 500);
+    if (!L.panX) S.panX = rnd(-100, 100);
+    if (!L.panY) S.panY = rnd(-100, 100);
   }
-  if (!L.mrot) { S.mrx = rnd(-180, 180); S.mry = rnd(-180, 180); S.mrz = rnd(-180, 180); }
+  if (!L.mrx) S.mrx = rnd(-180, 180);
+  if (!L.mry) S.mry = rnd(-180, 180);
+  if (!L.mrz) S.mrz = rnd(-180, 180);
   generateComposition3D();
 }
 
@@ -577,7 +591,7 @@ function randomiseComposition3D() {
 function compSet3D(key, value) {
   const S = compState3D;
   if (key === 'fits') S.fits = !!value;
-  else if (key === 'randPose') S.randPose = !!value;
+  else if (key === 'randPose' || key === 'aimMust') S[key] = !!value;
   else if (key === 'gridShow' || key === 'horizonShow' || key === 'gridFloor' || key === 'gridBack' || key === 'gridSide') S[key] = !!value;
   else if (key === 'aim0') S.aim[0] = value;
   else if (key === 'aim1') S.aim[1] = value;
@@ -618,6 +632,7 @@ function compSyncUI3D() {
   $('cpPoseYes').classList.toggle('active', S.randPose);
   $('cpPoseNo').classList.toggle('active', !S.randPose);
   $('cpAim0').value = S.aim[0]; $('cpAim1').value = S.aim[1];
+  if ($('cpAimMust')) $('cpAimMust').checked = !!S.aimMust;
   setVal('cpGrid', S.gridLines); setVal('cpGridN', S.gridLines);
   $('cpGridOn').classList.toggle('active', S.gridShow); $('cpGridOff').classList.toggle('active', !S.gridShow);
   $('cpHorizOn').classList.toggle('active', S.horizonShow); $('cpHorizOff').classList.toggle('active', !S.horizonShow);
@@ -633,6 +648,12 @@ function compSyncUI3D() {
   // Aim / Zoom / Pan only apply when the model is NOT forced to fit the canvas.
   ['cpAim0', 'cpAim1', 'cpZoom', 'cpZoomN', 'cpPanX', 'cpPanXN', 'cpPanY', 'cpPanYN'].forEach(id => { $(id).disabled = S.fits; });
   document.querySelectorAll('#jeCompSheet .cp-row[data-dep="nofit"]').forEach(r => r.classList.toggle('dim', S.fits));
+  // Must-span mode ignores zoom (it can't crop the span), so show that.
+  const mustOn = !S.fits && !!S.aimMust && S.aim.some(Boolean);
+  ['cpZoom', 'cpZoomN'].forEach(id => { $(id).disabled = S.fits || mustOn; });
+  const zr = $('cpZoom') && $('cpZoom').closest('.cp-row'); if (zr) zr.classList.toggle('dim', S.fits || mustOn);
+  if ($('cpAimMustLab')) $('cpAimMustLab').classList.toggle('dim', S.fits);
+  if ($('cpAimMust')) $('cpAimMust').disabled = S.fits;
   Object.keys(compLocks3D).forEach(k => {
     const b = $('cpLock_' + k); if (!b) return;
     b.classList.toggle('on', compLocks3D[k]);
@@ -696,15 +717,14 @@ function compBuildUI3D() {
       ${row('Model fits to canvas', 'fits', `
         <div class="cp-ctl cp-seg"><button type="button" class="je-mode-btn" id="cpFitsYes" onclick="compSet3D('fits', true)">Yes</button><button type="button" class="je-mode-btn" id="cpFitsNo" onclick="compSet3D('fits', false)">No</button></div>`)}
       ${row('Body part aim (up to 2)', 'aim', `
-        <div class="cp-ctl"><select id="cpAim0" onchange="compSet3D('aim0', this.value)">${aimOpts}</select><select id="cpAim1" onchange="compSet3D('aim1', this.value)">${aimOpts}</select></div>`, 'data-dep="nofit"')}
+        <div class="cp-ctl"><select id="cpAim0" onchange="compSet3D('aim0', this.value)">${aimOpts}</select><select id="cpAim1" onchange="compSet3D('aim1', this.value)">${aimOpts}</select></div>
+        <label class="cp-check" id="cpAimMustLab"><input type="checkbox" id="cpAimMust" onchange="compSet3D('aimMust', this.checked)"><span>Must include both parts (always the full span, e.g. head to waist)</span></label>`, 'data-dep="nofit"')}
       ${row('Zoom (%)', 'zoom', `<div class="cp-ctl">${slider('cpZoom', 'zoom', 0, 500)}</div>`, 'data-dep="nofit"')}
-      ${row('Pan X / Y', 'pan', `
-        <div class="cp-ctl">${slider('cpPanX', 'panX', -100, 100)}</div>
-        <div class="cp-ctl">${slider('cpPanY', 'panY', -100, 100)}</div>`, 'data-dep="nofit"')}
-      ${row('Model rotation X / Y / Z (°)', 'mrot', `
-        <div class="cp-ctl"><span class="cp-mini">X</span>${slider('cpMx', 'mrx', -180, 180)}</div>
-        <div class="cp-ctl"><span class="cp-mini">Y</span>${slider('cpMy', 'mry', -180, 180)}</div>
-        <div class="cp-ctl"><span class="cp-mini">Z</span>${slider('cpMz', 'mrz', -180, 180)}</div>`)}
+      ${row('Pan X', 'panX', `<div class="cp-ctl">${slider('cpPanX', 'panX', -100, 100)}</div>`, 'data-dep="nofit"')}
+      ${row('Pan Y', 'panY', `<div class="cp-ctl">${slider('cpPanY', 'panY', -100, 100)}</div>`, 'data-dep="nofit"')}
+      ${row('Model rotation X (°)', 'mrx', `<div class="cp-ctl">${slider('cpMx', 'mrx', -180, 180)}</div>`)}
+      ${row('Model rotation Y (°)', 'mry', `<div class="cp-ctl">${slider('cpMy', 'mry', -180, 180)}</div>`)}
+      ${row('Model rotation Z (°)', 'mrz', `<div class="cp-ctl">${slider('cpMz', 'mrz', -180, 180)}</div>`)}
       ${row('Perspective grid', null, `
         <div class="cp-ctl cp-seg"><button type="button" class="je-mode-btn" id="cpGridOn" onclick="compSet3D('gridShow', true)">Show</button><button type="button" class="je-mode-btn" id="cpGridOff" onclick="compSet3D('gridShow', false)">Hide</button></div>
         <div class="cp-lab" style="margin:6px 0 4px">Horizon line (red, eye level)</div>
@@ -1095,13 +1115,19 @@ function compApplyPreset3D(data) {
   const S = compState3D;
   ['h', 'b', 'rot', 'zoom', 'panX', 'panY', 'mrx', 'mry', 'mrz', 'gridLines'].forEach(k => { if (isFinite(Number(src[k])) && src[k] !== '' && src[k] !== null) S[k] = Number(src[k]); });
   if (typeof src.fits === 'boolean') S.fits = src.fits;
+  if (typeof src.aimMust === 'boolean') S.aimMust = src.aimMust;
   if (typeof src.randPose === 'boolean') S.randPose = src.randPose;
   ['gridShow', 'horizonShow', 'gridFloor', 'gridBack', 'gridSide'].forEach(k => { if (typeof src[k] === 'boolean') S[k] = src[k]; });
   if (Array.isArray(src.aim)) {
     const ok = id => COMP_AIM_PARTS_3D.some(p => p.id === id);
     S.aim = [ok(src.aim[0]) ? src.aim[0] : '', ok(src.aim[1]) ? src.aim[1] : ''];
   }
-  if (data && data.locks) Object.keys(compLocks3D).forEach(k => { if (typeof data.locks[k] === 'boolean') compLocks3D[k] = data.locks[k]; });
+  if (data && data.locks) {
+    Object.keys(compLocks3D).forEach(k => { if (typeof data.locks[k] === 'boolean') compLocks3D[k] = data.locks[k]; });
+    // Older presets had one lock for pan (X+Y) and one for model rotation (X+Y+Z).
+    if (typeof data.locks.pan === 'boolean') compLocks3D.panX = compLocks3D.panY = data.locks.pan;
+    if (typeof data.locks.mrot === 'boolean') compLocks3D.mrx = compLocks3D.mry = compLocks3D.mrz = data.locks.mrot;
+  }
   // Applied as-is: a preset never randomises the pose on load (Randomise Pose only acts on Generate/Randomise).
   generateComposition3D({ skipPose: true });
 }
