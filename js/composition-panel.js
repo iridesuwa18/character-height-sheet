@@ -32,7 +32,8 @@
 //    did not change, otherwise re-framed to the new pose like a normal pose pick.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const COMP_MARGIN_3D = 0.06; // empty border kept around the framed area (fraction of the canvas)
+const COMP_MARGIN_3D = 0.06; // default empty border (fraction of the half-canvas); the panel's Padding % replaces it
+const compMargin3D = (s) => { const p = Number(s && s.pad); return Math.min(0.8, Math.max(0, 2 * (isFinite(p) ? p : 3) / 100)); };
 const COMP_EULER_ORDER_3D = 'YXZ'; // model rotation order: Y turn, then X tilt, then Z lean
 
 const COMP_SIZE_PRESETS_3D = [
@@ -77,6 +78,7 @@ const compState3D = {
   aim: ['', ''],             // up to two body-part ids (only when fits = false)
   aimMust: false,            // true = the view must always contain the whole aim span (e.g. head AND waist); false = zoom/pan may land anywhere within it
   zoom: 0,                   // % closer than the fitted framing
+  pad: 3,                    // empty border kept on every side of the framing, % of the canvas (0..40)
   panX: 0, panY: 0,          // -100..100 across the available travel
   mrx: 0, mry: 0, mrz: 0,    // model rotation X/Y/Z, degrees
   randPose: false,           // Randomise Pose on Generate/Randomise
@@ -141,6 +143,7 @@ const compRecs3D = (group) => (meshRecords3D || []).filter(r => r.group === grou
 function compFullPoints3D() {
   const pts = [];
   (meshRecords3D || []).forEach(r => compMeshPts3D(r.mesh, 'all').forEach(p => pts.push(p)));
+  if (typeof compCharPoints3D === 'function' && compCharsRoot3D && compCharsRoot3D.visible) compCharPoints3D().forEach(p => pts.push(p));
   return pts;
 }
 
@@ -251,7 +254,9 @@ function compFit3D(points, q, aspect, margin) {
 // Poses the camera for the given settings. Always works from the CURRENT pose's real geometry.
 function compPositionCamera3D(s) {
   if (!camera3D || !poseRootGroup3D || !(meshRecords3D || []).length) return false;
+  compLayoutChars3D();
   poseRootGroup3D.updateMatrixWorld(true);
+  const margin = compMargin3D(s);
   const aspect = Math.max(0.05, s.b / s.h);
   const rad = THREE.MathUtils.degToRad;
 
@@ -265,7 +270,7 @@ function compPositionCamera3D(s) {
   const qRoll = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), rad(s.rot));
   const qCam = qModel.clone().invert().multiply(qRoll);
 
-  const fit = compFit3D(pts, qCam, aspect, COMP_MARGIN_3D);
+  const fit = compFit3D(pts, qCam, aspect, margin);
   // aimMust: the whole aim span stays in view, so zoom can't crop it (no closer than the fitted framing).
   const must = !s.fits && !!s.aimMust && s.aim.some(Boolean);
   const zoom = (s.fits || must) ? 0 : Math.max(0, s.zoom);
@@ -277,9 +282,9 @@ function compPositionCamera3D(s) {
     // region is narrower than the view (e.g. a standing body in a wide canvas); at 0% zoom both are 0.
     // In aimMust mode pan only uses the spare room (view bigger than the span), so the span never leaves the view.
     const share = Math.min(1, zoom / 100);
-    const slackX = must ? Math.max(0, dz * fit.tanH * aspect * (1 - COMP_MARGIN_3D) - fit.Hx)
+    const slackX = must ? Math.max(0, dz * fit.tanH * aspect * (1 - margin) - fit.Hx)
                         : Math.max(0, fit.Hx - dz * fit.tanH * aspect, fit.Hx * share);
-    const slackY = must ? Math.max(0, dz * fit.tanH * (1 - COMP_MARGIN_3D) - fit.Hy)
+    const slackY = must ? Math.max(0, dz * fit.tanH * (1 - margin) - fit.Hy)
                         : Math.max(0, fit.Hy - dz * fit.tanH, fit.Hy * share);
     A.addScaledVector(fit.r, (s.panX / 100) * slackX).addScaledVector(fit.u, (s.panY / 100) * slackY);
   }
@@ -347,11 +352,11 @@ function compGridUpdate3D(showGrid, showHorizon) {
   if (!bodyGroup3D || (!showGrid && !showHorizon)) { g.visible = false; return; }
   const S = compState3D;
   poseRootGroup3D.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(bodyGroup3D);
+  const box = compSceneBox3D();
   if (!isFinite(box.min.y) || !isFinite(box.max.y)) { g.visible = false; return; }
   const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2;
   const Hm = Math.max(10, box.max.y);   // character height (cm); the floor is y = 0
-  const E = Hm * 2;                      // half size of the room
+  const E = Math.max(Hm * 2, box.max.x - box.min.x, box.max.z - box.min.z); // half size of the room (grows with a spread-out group)
   const mid = box.getCenter(new THREE.Vector3());
   const dist = camera3D.position.distanceTo(mid);
   const w = 2 * dist * Math.tan(THREE.MathUtils.degToRad(camera3D.fov) / 2) * COMP_GRID_THICKNESS_3D;
@@ -542,6 +547,7 @@ function compClean3D() {
   s.b = Math.round(num(s.b, 64, 10000, 2480));
   s.rot = Math.round(((num(s.rot, -3600, 3600, 0) % 360) + 360) % 360);
   s.zoom = Math.round(num(s.zoom, 0, 1000, 0));
+  s.pad = Math.round(num(s.pad, 0, 40, 3) * 10) / 10;
   s.panX = Math.round(num(s.panX, -100, 100, 0)); s.panY = Math.round(num(s.panY, -100, 100, 0));
   s.mrx = Math.round(num(s.mrx, -180, 180, 0)); s.mry = Math.round(num(s.mry, -180, 180, 0)); s.mrz = Math.round(num(s.mrz, -180, 180, 0));
   s.gridLines = Math.round(num(s.gridLines, 2, 60, 12));
@@ -552,6 +558,7 @@ function generateComposition3D(opts) {
   if (!compActive3D) return;
   compClean3D();
   if (compState3D.randPose && !(opts && opts.skipPose)) compRandomPose3D();
+  compRefreshMatchPoseChars3D();
   compApplied3D = JSON.parse(JSON.stringify(compState3D));
   compSyncUI3D();
   compPositionCamera3D(compApplied3D);
@@ -584,6 +591,277 @@ function randomiseComposition3D() {
   if (!L.mry) S.mry = rnd(-180, 180);
   if (!L.mrz) S.mrz = rnd(-180, 180);
   generateComposition3D();
+}
+
+// ── Extra characters (multi-character scenes) ──────────────────────────────
+// The sheet always has ONE live "main" character (the one the whole editor works on). Extra characters are
+// frozen, posed copies built from other Height presets (presets/body/*.json) and parked in compCharsRoot3D.
+// How an extra is made: swap that preset into the sheet, let the normal builder make the body, pose it, MOVE the
+// finished meshes into their own group, then swap the main character back. Nothing else in the editor knows
+// the extras exist, so the main character stays fully editable.
+// Layout is relative to the main character (which never moves): left/right slot order sets X, front/back
+// order sets Z. Each extra then has its own fine X / Y / Z offsets and a Turn (degrees about its own up axis).
+const compChars3D = [];                                   // extras: { id, name, state, pose, turn, x, y, z, builtPose, holder }
+const compLayout3D = { sideGap: 70, depthGap: 30, xOrder: ['main'], zOrder: ['main'] }; // zOrder: front → back
+let compCharsRoot3D = null;
+let compCharSeq3D = 0;
+let compCharBusy3D = false;
+let compCharFiles3D = null;                               // cached Height preset list [{ name, path }]
+
+function compEsc3D(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function compCharStatus3D(msg, kind) {
+  const el = document.getElementById('cpCharStatus'); if (!el) return;
+  el.textContent = msg || '';
+  el.style.color = kind === 'err' ? '#ff4d4d' : kind === 'ok' ? '#4cd964' : 'var(--muted)';
+}
+function compEnsureCharsRoot3D() {
+  if (!compCharsRoot3D) {
+    compCharsRoot3D = new THREE.Group();
+    compCharsRoot3D.name = 'compCharacters';
+    scene3D.add(compCharsRoot3D);
+  }
+  compCharsRoot3D.visible = compActive3D;
+  return compCharsRoot3D;
+}
+const compCharById3D = (id) => compChars3D.find(c => c.id === id);
+
+// Union of the main body and every extra (the perspective grid sizes its room from this).
+function compSceneBox3D() {
+  const box = new THREE.Box3().setFromObject(bodyGroup3D);
+  if (compCharsRoot3D && compCharsRoot3D.visible && compCharsRoot3D.children.length) {
+    compCharsRoot3D.updateMatrixWorld(true);
+    const b2 = new THREE.Box3().setFromObject(compCharsRoot3D);
+    if (isFinite(b2.min.y)) { if (isFinite(box.min.y)) box.union(b2); else box.copy(b2); }
+  }
+  return box;
+}
+function compCharPoints3D() {
+  const pts = [];
+  if (!compCharsRoot3D) return pts;
+  compCharsRoot3D.updateMatrixWorld(true);
+  compCharsRoot3D.traverse(o => { if (o.isMesh && o.geometry) compMeshPts3D(o, 'all').forEach(p => pts.push(p)); });
+  return pts;
+}
+
+// Places every extra from the slot orders + gaps + its own offsets. The main character stays at the origin.
+function compLayoutChars3D() {
+  const L = compLayout3D;
+  const mx = L.xOrder.indexOf('main'), mz = L.zOrder.indexOf('main');
+  compChars3D.forEach(c => {
+    if (!c.holder) return;
+    const sx = L.xOrder.indexOf(c.id), sz = L.zOrder.indexOf(c.id);
+    c.holder.position.set((sx - mx) * L.sideGap + c.x, c.y, (mz - sz) * L.depthGap + c.z);
+    c.holder.rotation.y = THREE.MathUtils.degToRad(c.turn || 0);
+  });
+  if (compCharsRoot3D) compCharsRoot3D.updateMatrixWorld(true);
+}
+
+// (Re)builds one extra's body. Synchronous, so the swap is never visible on screen.
+function compBuildCharacter3D(c) {
+  if (typeof collectBodyState !== 'function' || typeof applyBodyState !== 'function') throw new Error('Height sheet functions not found.');
+  const mainState = collectBodyState();
+  const mainPose = currentPose3D;
+  const poseKey = (c.pose && POSES3D[c.pose]) ? c.pose : mainPose;
+  compEnsureCharsRoot3D();
+  if (c.holder) { compCharsRoot3D.remove(c.holder); disposeObject3D(c.holder); c.holder = null; }
+  compCharBusy3D = true;
+  try {
+    applyBodyState(c.state);               // rebuilds the 3D body from this preset
+    applyPose3D(poseKey);
+    const holder = new THREE.Group();
+    const snap = new THREE.Group();        // carries the pose's root tilt + floor grounding, exactly like poseRootGroup3D
+    snap.position.copy(poseRootGroup3D.position); snap.rotation.copy(poseRootGroup3D.rotation); snap.scale.copy(poseRootGroup3D.scale);
+    const inner = new THREE.Group();
+    inner.position.copy(bodyGroup3D.position); inner.rotation.copy(bodyGroup3D.rotation); inner.scale.copy(bodyGroup3D.scale);
+    while (bodyGroup3D.children.length) inner.add(bodyGroup3D.children[0]); // moved, so the next rebuild can't dispose them
+    snap.add(inner); holder.add(snap);
+    holder.name = 'compChar:' + c.id;
+    compCharsRoot3D.add(holder);
+    c.holder = holder; c.builtPose = poseKey;
+  } finally {
+    try { applyBodyState(mainState); } finally {
+      applyPose3D(mainPose);
+      compCharBusy3D = false;
+    }
+  }
+}
+
+// Extras set to "match main pose" follow the main character's pose whenever it has changed.
+function compRefreshMatchPoseChars3D() {
+  if (compCharBusy3D) return;
+  compChars3D.forEach(c => {
+    if (!c.pose && c.holder && c.builtPose !== currentPose3D) { try { compBuildCharacter3D(c); } catch (e) { console.error(e); } }
+  });
+}
+
+async function compFetchBodyState3D(path) {
+  const s = ghGetSettings();
+  const resp = await ghFetch(ghReadUrl(s, path), { headers: ghHeaders(s.token) });
+  if (!resp.ok) throw new Error(resp.statusText || ('HTTP ' + resp.status));
+  const j = await resp.json();
+  return JSON.parse(ghB64ToUtf8(j.content));
+}
+
+async function compRefreshCharPresets3D(onlyIfEmpty) {
+  const sel = document.getElementById('cpCharPreset'); if (!sel) return;
+  if (onlyIfEmpty && compCharFiles3D) return; // already loaded: don't rebuild the list while the dropdown is opening
+  const keep = sel.value;
+  try {
+    const files = await ghListPresets('body');
+    compCharFiles3D = files.map(f => ({ name: f.name.replace(/\.json$/i, ''), path: f.path }));
+  } catch (e) { compCharStatus3D('Could not load Height presets: ' + e.message, 'err'); }
+  compFillCharPresetSelect3D(keep);
+}
+function compFillCharPresetSelect3D(keep) {
+  const sel = document.getElementById('cpCharPreset'); if (!sel) return;
+  sel.innerHTML = '<option value="">— Choose Height preset —</option><option value="__sheet__">Copy of this sheet\'s character</option>' +
+    (compCharFiles3D || []).map(f => `<option value="${compEsc3D(f.path)}">${compEsc3D(f.name)}</option>`).join('');
+  if (keep && Array.from(sel.options).some(o => o.value === keep)) sel.value = keep;
+}
+
+function compAddCharacter3D(btn) {
+  if (compCharBusy3D || !compActive3D) return;
+  const sel = document.getElementById('cpCharPreset');
+  const val = sel && sel.value;
+  if (!val) { compCharStatus3D('Choose a Height preset first.', 'err'); return; }
+  const opt = sel.options[sel.selectedIndex];
+  const done = (state, name) => {
+    const c = { id: 'c' + (++compCharSeq3D), name, state, pose: '', turn: 0, x: 0, y: 0, z: 0, builtPose: null, holder: null };
+    try {
+      compBuildCharacter3D(c);
+    } catch (e) { compCharStatus3D('Could not build character: ' + e.message, 'err'); return; }
+    compChars3D.push(c);
+    compLayout3D.xOrder.push(c.id);   // new characters go to the right…
+    compLayout3D.zOrder.push(c.id);   // …and behind the ones already there
+    compCharsRender3D();
+    compCharStatus3D(`Added "${name}".`, 'ok');
+    compCharsReframe3D();
+  };
+  if (val === '__sheet__') { done(collectBodyState(), 'Copy of sheet'); return; }
+  if (btn) btn.disabled = true;
+  compCharStatus3D('Loading preset…');
+  compFetchBodyState3D(val).then(state => done(state, opt ? opt.textContent : 'Character'))
+    .catch(e => compCharStatus3D('Could not load preset: ' + e.message, 'err'))
+    .finally(() => { if (btn) btn.disabled = false; });
+}
+
+function compRemoveCharacter3D(id) {
+  const i = compChars3D.findIndex(c => c.id === id); if (i < 0) return;
+  const c = compChars3D[i];
+  if (c.holder && compCharsRoot3D) { compCharsRoot3D.remove(c.holder); disposeObject3D(c.holder); }
+  compChars3D.splice(i, 1);
+  compLayout3D.xOrder = compLayout3D.xOrder.filter(x => x !== id);
+  compLayout3D.zOrder = compLayout3D.zOrder.filter(x => x !== id);
+  compCharsRender3D(); compCharsReframe3D();
+}
+
+// axis 'x': swap left/right slot with its neighbour; axis 'z': swap front/back place (dir -1 = closer to camera).
+function compCharMove3D(id, axis, dir) {
+  const arr = axis === 'x' ? compLayout3D.xOrder : compLayout3D.zOrder;
+  const i = arr.indexOf(id), j = i + dir;
+  if (i < 0 || j < 0 || j >= arr.length) return;
+  [arr[i], arr[j]] = [arr[j], arr[i]];
+  compCharsRender3D(); compLayoutChars3D(); requestRender3D(4);
+}
+function compCharSet3D(id, key, value) {
+  const c = compCharById3D(id); if (!c) return;
+  if (key === 'pose') {
+    c.pose = value || '';
+    try { compBuildCharacter3D(c); } catch (e) { compCharStatus3D('Could not pose character: ' + e.message, 'err'); }
+  } else {
+    const n = Number(value); c[key] = isFinite(n) ? n : 0;
+  }
+  compLayoutChars3D(); requestRender3D(4);
+}
+function compCharRebuild3D(id) {
+  const c = compCharById3D(id); if (!c || compCharBusy3D) return;
+  try { compBuildCharacter3D(c); compLayoutChars3D(); requestRender3D(4); compCharStatus3D('Rebuilt.', 'ok'); }
+  catch (e) { compCharStatus3D('Could not rebuild: ' + e.message, 'err'); }
+}
+function compSetLayout3D(key, value) {
+  const n = Number(value); compLayout3D[key] = isFinite(n) ? Math.max(0, n) : 0;
+  compLayoutChars3D(); requestRender3D(4);
+}
+// Re-frames the camera on everything (padding + canvas settings from the panel). Pose is left alone.
+function compCharsReframe3D(forceFit) {
+  if (!compActive3D) return;
+  if (forceFit) compState3D.fits = true;
+  generateComposition3D({ skipPose: true });
+}
+
+function compPoseOptions3D(selected) {
+  const bySection = {};
+  Object.keys(POSES3D).forEach(k => { const p = POSES3D[k]; (bySection[p.section || 'Other'] = bySection[p.section || 'Other'] || []).push([k, p.label || k]); });
+  return `<option value=""${selected ? '' : ' selected'}>Match main pose</option>` +
+    Object.keys(bySection).map(sec => `<optgroup label="${compEsc3D(sec)}">` +
+      bySection[sec].map(([k, l]) => `<option value="${compEsc3D(k)}"${k === selected ? ' selected' : ''}>${compEsc3D(l)}</option>`).join('') + '</optgroup>').join('');
+}
+
+// Draws the character list (main first in its left/right slot, then the extras) — rebuilt whenever the list changes.
+function compCharsRender3D() {
+  const box = document.getElementById('cpCharList'); if (!box) return;
+  const L = compLayout3D, n = L.xOrder.length;
+  const depthRank = (id) => L.zOrder.indexOf(id) + 1;
+  const arrow = (id, axis, dir, glyph, tip, disabled) =>
+    `<button type="button" class="je-bottom-btn cp-small cp-sq" title="${tip}" aria-label="${tip}" ${disabled ? 'disabled' : ''} onclick="compCharMove3D('${id}','${axis}',${dir})">${glyph}</button>`;
+  box.innerHTML = L.xOrder.map((id, i) => {
+    const isMain = id === 'main';
+    const c = isMain ? null : compCharById3D(id);
+    if (!isMain && !c) return '';
+    const rank = depthRank(id), zi = L.zOrder.indexOf(id);
+    const tag = rank === 1 ? 'Front' : (rank === n ? 'Back' : 'Depth ' + rank);
+    const head = `<div class="cp-char-top"><span class="cp-char-name">${isMain ? 'Main (this sheet)' : compEsc3D(c.name)}</span><span class="cp-char-tag">${tag}</span></div>` +
+      `<div class="cp-ctl cp-char-btns">` +
+        arrow(id, 'x', -1, '◀', 'Move left', i === 0) + arrow(id, 'x', 1, '▶', 'Move right', i === n - 1) +
+        arrow(id, 'z', -1, '▲', 'Bring closer to camera', zi === 0) + arrow(id, 'z', 1, '▼', 'Send further back', zi === n - 1) +
+        (isMain ? '' : `<button type="button" class="je-bottom-btn cp-small" title="Rebuild this character" onclick="compCharRebuild3D('${id}')">Rebuild</button>` +
+                       `<button type="button" class="je-bottom-btn cp-small" title="Remove" onclick="compRemoveCharacter3D('${id}')">Remove</button>`) +
+      `</div>`;
+    if (isMain) return `<div class="cp-char main">${head}</div>`;
+    const num = (key, label, step) => `<label class="cp-char-f"><span>${label}</span><input type="number" step="${step || 1}" value="${c[key]}" oninput="compCharSet3D('${id}','${key}',this.value)"></label>`;
+    return `<div class="cp-char">${head}
+      <div class="cp-ctl"><select onchange="compCharSet3D('${id}','pose',this.value)">${compPoseOptions3D(c.pose)}</select></div>
+      <div class="cp-char-grid">${num('turn', 'Turn °')}${num('x', 'X cm')}${num('y', 'Y cm')}${num('z', 'Z cm')}</div></div>`;
+  }).join('');
+  const sg = document.getElementById('cpSideGap'), dg = document.getElementById('cpDepthGap');
+  if (sg && document.activeElement !== sg) sg.value = L.sideGap;
+  if (dg && document.activeElement !== dg) dg.value = L.depthGap;
+}
+
+// Saved with composition presets (the body state is stored, so a loaded preset needs no extra downloads).
+function compCharsToData3D() {
+  const L = compLayout3D;
+  return {
+    sideGap: L.sideGap, depthGap: L.depthGap,
+    xOrder: L.xOrder.map(id => id === 'main' ? 'main' : compChars3D.findIndex(c => c.id === id)),
+    zOrder: L.zOrder.map(id => id === 'main' ? 'main' : compChars3D.findIndex(c => c.id === id)),
+    list: compChars3D.map(c => ({ name: c.name, state: c.state, pose: c.pose, turn: c.turn, x: c.x, y: c.y, z: c.z })),
+  };
+}
+function compCharsFromData3D(d) {
+  while (compChars3D.length) { const c = compChars3D.pop(); if (c.holder && compCharsRoot3D) { compCharsRoot3D.remove(c.holder); disposeObject3D(c.holder); } }
+  compLayout3D.xOrder = ['main']; compLayout3D.zOrder = ['main'];
+  if (!d || !Array.isArray(d.list)) { compCharsRender3D(); return; }
+  if (isFinite(Number(d.sideGap))) compLayout3D.sideGap = Math.max(0, Number(d.sideGap));
+  if (isFinite(Number(d.depthGap))) compLayout3D.depthGap = Math.max(0, Number(d.depthGap));
+  const ids = [];
+  d.list.forEach(item => {
+    if (!item || !item.state) { ids.push(null); return; }
+    const num = v => (isFinite(Number(v)) ? Number(v) : 0);
+    const c = { id: 'c' + (++compCharSeq3D), name: String(item.name || 'Character'), state: item.state, pose: (item.pose && POSES3D[item.pose]) ? item.pose : '',
+                turn: num(item.turn), x: num(item.x), y: num(item.y), z: num(item.z), builtPose: null, holder: null };
+    try { compBuildCharacter3D(c); compChars3D.push(c); ids.push(c.id); } catch (e) { console.error(e); ids.push(null); }
+  });
+  const order = (arr) => {
+    const out = [], seen = new Set();
+    (Array.isArray(arr) ? arr : []).forEach(v => { const id = v === 'main' ? 'main' : ids[v]; if (id && !seen.has(id)) { seen.add(id); out.push(id); } });
+    ['main'].concat(ids.filter(Boolean)).forEach(id => { if (!seen.has(id)) { seen.add(id); out.push(id); } });
+    return out;
+  };
+  compLayout3D.xOrder = order(d.xOrder); compLayout3D.zOrder = order(d.zOrder);
+  compCharsRender3D();
 }
 
 // ── UI ──────────────────────────────────────────────────────────────────────
@@ -624,6 +902,7 @@ function compSyncUI3D() {
   if ($('cpPreset')) $('cpPreset').value = pre ? pre.id : 'custom';
   setVal('cpRot', S.rot, 'rot'); setVal('cpRotN', S.rot, 'rot');
   setVal('cpZoom', S.zoom, 'zoom'); setVal('cpZoomN', S.zoom, 'zoom');
+  setVal('cpPad', S.pad);
   setVal('cpPanX', S.panX, 'panX'); setVal('cpPanXN', S.panX, 'panX');
   setVal('cpPanY', S.panY, 'panY'); setVal('cpPanYN', S.panY, 'panY');
   ['x', 'y', 'z'].forEach(a => { setVal('cpM' + a, S['mr' + a], 'mr' + a); setVal('cpM' + a + 'N', S['mr' + a], 'mr' + a); });
@@ -719,6 +998,26 @@ function compBuildUI3D() {
     document.head.appendChild(st);
   }
 
+  // Character-list styling (the page's global `input { width:100%; padding:10px 12px }` would otherwise blow these up).
+  if (!document.getElementById('cpCharStyle')) {
+    const st2 = document.createElement('style');
+    st2.id = 'cpCharStyle';
+    st2.textContent = `
+      #jeCompSheet .cp-char { border: 1px solid var(--border); border-radius: 8px; padding: 8px; margin: 6px 0; background: var(--surface); }
+      #jeCompSheet .cp-char.main { border-color: var(--accent-gold); }
+      #jeCompSheet .cp-char-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+      #jeCompSheet .cp-char-name { font-size: 11px; font-weight: 700; color: var(--text); min-width: 0; overflow-wrap: anywhere; }
+      #jeCompSheet .cp-char-tag { flex: 0 0 auto; font-size: 9px; font-weight: 700; padding: 2px 6px; border-radius: 4px; border: 1px solid var(--accent-gold); color: var(--accent-gold); }
+      #jeCompSheet .cp-char-btns { flex-wrap: wrap; }
+      #jeCompSheet .cp-char-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
+      #jeCompSheet .cp-char-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      #jeCompSheet .cp-char-f { display: flex; flex-direction: column; gap: 2px; font-size: 9px; color: var(--muted); text-transform: none; letter-spacing: 0; }
+      #jeCompSheet .cp-char-f input { width: 100%; min-width: 0; padding: 6px 4px; font-size: 11px; text-align: center; box-sizing: border-box; }
+      #jeCompSheet .cp-ctl .cp-padin { flex: 0 0 64px; width: 64px; }
+    `;
+    document.head.appendChild(st2);
+  }
+
   const frame = document.createElement('div');
   frame.id = 'jeCompFrame'; frame.innerHTML = '<span></span>'; frame.style.display = 'none';
   const blocker = document.createElement('div');
@@ -734,6 +1033,20 @@ function compBuildUI3D() {
       </span>
     </div>
     <div class="cp-scroll">
+      ${row('Characters (more than one in the scene)', null, `
+        <div class="cp-lab" style="margin:0 0 4px">Add a character from a Height preset</div>
+        <div class="cp-ctl"><select id="cpCharPreset" onfocus="compRefreshCharPresets3D(true)"></select>
+          <button type="button" class="je-bottom-btn cp-small cp-sq" onclick="compRefreshCharPresets3D()" aria-label="Refresh list" title="Refresh list">${IC.refresh}</button>
+          <button type="button" class="je-bottom-btn je-apply cp-small" onclick="compAddCharacter3D(this)" title="Add this character to the scene"><span>Add</span></button></div>
+        <div id="cpCharList"></div>
+        <div class="cp-char-grid two">
+          <label class="cp-char-f"><span>Side gap (cm, centre to centre)</span><input type="number" id="cpSideGap" min="0" step="5" oninput="compSetLayout3D('sideGap', this.value)"></label>
+          <label class="cp-char-f"><span>Depth gap (cm, front to back)</span><input type="number" id="cpDepthGap" min="0" step="5" oninput="compSetLayout3D('depthGap', this.value)"></label>
+        </div>
+        <div class="cp-lab" style="margin:8px 0 4px">Padding around everyone (% of canvas, each side)</div>
+        <div class="cp-ctl"><input type="number" class="cp-padin" id="cpPad" min="0" max="40" step="0.5" oninput="compSet3D('pad', this.value)">
+          <button type="button" class="je-bottom-btn je-apply cp-wide-btn" onclick="compCharsReframe3D(true)" title="Sets Model fits to canvas = Yes and frames every character"><span>Fit all in frame</span></button></div>
+        <div class="cp-status" id="cpCharStatus"></div>`)}
       ${row('Canvas size (px)', 'size', `
         <div class="cp-ctl">
           <select id="cpPreset" onchange="compSetPreset3D(this.value)">${presetOpts}</select>
@@ -808,6 +1121,7 @@ function compBuildUI3D() {
   // (expand / collapse, wrapped status text, rotating the phone).
   if (typeof ResizeObserver === 'function') { const ro = new ResizeObserver(() => requestRender3D(4)); ro.observe(sheet); ro.observe(cont); }
   if (window.visualViewport) window.visualViewport.addEventListener('resize', () => requestRender3D(4));
+  compFillCharPresetSelect3D(); compCharsRender3D();
   compUIBuilt3D = true;
 }
 
@@ -851,13 +1165,14 @@ function compRenderToImageData3D(transparent, mode) {
   // Hide everything that is not the posed body or a light (gizmo, puppet lines, markers…).
   const hidden = [];
   scene3D.children.forEach(o => {
-    if (o === poseRootGroup3D || o === compGridGroup3D || o.isLight || !o.visible) return;
+    if (o === poseRootGroup3D || o === compCharsRoot3D || o === compGridGroup3D || o.isLight || !o.visible) return;
     o.visible = false; hidden.push(o);
   });
   const wantGrid = mode === 'grid' || compExport3D.grid;
   const prevGridVis = compGridGroup3D ? compGridGroup3D.visible : false;
   const prevPoseVis = poseRootGroup3D.visible;
-  if (mode === 'grid') { poseRootGroup3D.visible = false; transparent = true; }
+  const prevCharsVis = compCharsRoot3D ? compCharsRoot3D.visible : false;
+  if (mode === 'grid') { poseRootGroup3D.visible = false; if (compCharsRoot3D) compCharsRoot3D.visible = false; transparent = true; }
   let pixels;
   try {
     camera3D.aspect = w / h; camera3D.updateProjectionMatrix();
@@ -877,6 +1192,7 @@ function compRenderToImageData3D(transparent, mode) {
     camera3D.aspect = prevAspect; camera3D.updateProjectionMatrix();
     hidden.forEach(o => { o.visible = true; });
     poseRootGroup3D.visible = prevPoseVis;
+    if (compCharsRoot3D) compCharsRoot3D.visible = prevCharsVis;
     if (compGridGroup3D) compGridGroup3D.visible = prevGridVis;
     rt.dispose();
     requestRender3D(4);
@@ -1081,6 +1397,7 @@ function compPresetData3D(name) {
     _type: 'composition', _name: name, version: 1,
     settings: JSON.parse(JSON.stringify(compState3D)),
     locks: JSON.parse(JSON.stringify(compLocks3D)),
+    chars: compCharsToData3D(),
   };
 }
 
@@ -1140,7 +1457,7 @@ async function saveCompositionPreset3D() {
 function compApplyPreset3D(data) {
   const src = (data && data.settings) || data || {};
   const S = compState3D;
-  ['h', 'b', 'rot', 'zoom', 'panX', 'panY', 'mrx', 'mry', 'mrz', 'gridLines'].forEach(k => { if (isFinite(Number(src[k])) && src[k] !== '' && src[k] !== null) S[k] = Number(src[k]); });
+  ['h', 'b', 'rot', 'zoom', 'panX', 'panY', 'mrx', 'mry', 'mrz', 'gridLines', 'pad'].forEach(k => { if (isFinite(Number(src[k])) && src[k] !== '' && src[k] !== null) S[k] = Number(src[k]); });
   if (typeof src.fits === 'boolean') S.fits = src.fits;
   if (typeof src.aimMust === 'boolean') S.aimMust = src.aimMust;
   if (typeof src.randPose === 'boolean') S.randPose = src.randPose;
@@ -1155,6 +1472,7 @@ function compApplyPreset3D(data) {
     if (typeof data.locks.pan === 'boolean') compLocks3D.panX = compLocks3D.panY = data.locks.pan;
     if (typeof data.locks.mrot === 'boolean') compLocks3D.mrx = compLocks3D.mry = compLocks3D.mrz = data.locks.mrot;
   }
+  if (data && data.chars) compCharsFromData3D(data.chars); // presets saved before multi-character scenes leave the current characters alone
   // Applied as-is: a preset never randomises the pose on load (Randomise Pose only acts on Generate/Randomise).
   generateComposition3D({ skipPose: true });
 }
@@ -1183,6 +1501,7 @@ function openCompositionPanel3D() {
   if (compActive3D) return;
   if (!sceneInited3D || !(meshRecords3D || []).length) return;
   compBuildUI3D();
+  compEnsureCharsRoot3D(); compRefreshMatchPoseChars3D(); compCharsRender3D(); compRefreshCharPresets3D();
   // Nothing from the normal editor may stay selected / open while the camera is driven by the composition.
   if (typeof deselectJoint3D === 'function') deselectJoint3D();
   ['closeFacesPopup3D', 'closeJointSettingsPopup3D', 'closeLevelPopup3D', 'closeCopyPopup3D', 'closePosePopup3D'].forEach(fn => { if (typeof window[fn] === 'function') window[fn](); });
@@ -1208,6 +1527,7 @@ function openCompositionPanel3D() {
 function closeCompositionPanel3D() {
   if (!compActive3D) return;
   compActive3D = false;
+  if (compCharsRoot3D) compCharsRoot3D.visible = false; // extra characters only exist inside Composition
   document.body.classList.remove('je-comp-active');
   ['jeCompFrame', 'jeCompBlocker', 'jeCompSheet'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
   const cont = document.getElementById('preview3D');
