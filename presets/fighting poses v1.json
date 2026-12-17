@@ -1,0 +1,349 @@
+{
+  "_name": "Fighting Poses v1",
+  "fight-guard-orthodox": {
+    "label": "Orthodox Guard Stance",
+    "section": "Fighting Poses v1",
+    "spineBend": 8,
+    "spineTwist": 20,
+    "right": {
+      "hip": 20,
+      "knee": 15,
+      "ankle": -15,
+      "hipAbd": 6,
+      "shoulder": -48,
+      "shoulderAbd": 10,
+      "elbow": -140,
+      "wrist": -12
+    },
+    "left": {
+      "hip": -35,
+      "knee": 55,
+      "ankle": -20,
+      "hipAbd": 6,
+      "shoulder": -62,
+      "shoulderAbd": 8,
+      "elbow": -115,
+      "wrist": -10
+    }
+  },
+  "fight-guard-southpaw": {
+    "label": "Southpaw Guard Stance",
+    "section": "Fighting Poses v1",
+    "spineBend": 8,
+    "spineTwist": -20,
+    "right": {
+      "hip": -35,
+      "knee": 55,
+      "ankle": -20,
+      "hipAbd": 6,
+      "shoulder": -62,
+      "shoulderAbd": 8,
+      "elbow": -115,
+      "wrist": -10
+    },
+    "left": {
+      "hip": 20,
+      "knee": 15,
+      "ankle": -15,
+      "hipAbd": 6,
+      "shoulder": -48,
+      "shoulderAbd": 10,
+      "elbow": -140,
+      "wrist": -12
+    }
+  },
+  "fight-jab": {
+    "label": "Lead Jab",
+    "section": "Fighting Poses v1",
+    "spineBend": 6,
+    "spineTwist": 26,
+    "right": {
+      "hip": 22,
+      "knee": 17,
+      "ankle": -19,
+      "hipAbd": 6,
+      "shoulder": -48,
+      "shoulderAbd": 10,
+      "elbow": -140,
+      "wrist": -12
+    },
+    "left": {
+      "hip": -40,
+      "knee": 60,
+      "ankle": -20,
+      "hipAbd": 6,
+      "shoulder": -90,
+      "shoulderAbd": 4,
+      "elbow": -6,
+      "wrist": -5
+    }
+  },
+  "fight-cross": {
+    "label": "Rear Cross",
+    "section": "Fighting Poses v1",
+    "spineBend": 6,
+    "spineTwist": -14,
+    "right": {
+      "hip": 22,
+      "knee": 11,
+      "ankle": -3,
+      "hipAbd": 6,
+      "shoulder": -92,
+      "shoulderAbd": 2,
+      "elbow": -5,
+      "wrist": -5
+    },
+    "left": {
+      "hip": -36,
+      "knee": 52,
+      "ankle": -16,
+      "hipAbd": 6,
+      "shoulder": -55,
+      "shoulderAbd": 10,
+      "elbow": -130,
+      "wrist": -10
+    }
+  },
+  "fight-hook": {
+    "label": "Lead Hook",
+    "section": "Fighting Poses v1",
+    "spineBend": 8,
+    "spineTwist": 32,
+    "right": {
+      "hip": 20,
+      "knee": 15,
+      "ankle": -15,
+      "hipAbd": 6,
+      "shoulder": -50,
+      "shoulderAbd": 10,
+      "elbow": -140,
+      "wrist": -12
+    },
+    "left": {
+      "hip": -35,
+      "knee": 55,
+      "ankle": -20,
+      "hipAbd": 6,
+      "shoulder": -10,
+      "shoulderAbd": 80,
+      "elbow": -100,
+      "wrist": 0
+    }
+  },
+  "fight-uppercut": {
+    "label": "Rear Uppercut",
+    "section": "Fighting Poses v1",
+    "spineBend": 12,
+    "spineTwist": -14,
+    "right": {
+      "hip": 28,
+      "knee": 15,
+      "ankle": -18,
+      "hipAbd": 6,
+      "shoulder": -40,
+      "shoulderAbd": 6,
+      "elbow": -110,
+      "wrist": -10
+    },
+    "left": {
+      "hip": -42,
+      "knee": 72,
+      "ankle": -30,
+      "hipAbd": 6,
+      "shoulder": -52,
+      "shoulderAbd": 8,
+      "elbow": -135,
+      "wrist": -10
+    }
+  },
+  "fight-front-kick": {
+    "label": "Front Kick",
+    "section": "Fighting Poses v1",
+    "spineBend": -10,
+    "spineTwist": 10,
+    "right": {
+      "hip": -90,
+      "knee": 10,
+      "ankle": -70,
+      "hipAbd": 3,
+      "shoulder": -45,
+      "shoulderAbd": 8,
+      "elbow": -140,
+      "wrist": -12
+    },
+    "left": {
+      "hip": 0,
+      "knee": 8,
+      "ankle": -8,
+      "hipAbd": 3,
+      "shoulder": -55,
+      "shoulderAbd": 8,
+      "elbow": -130,
+      "wrist": -10
+    }
+  },
+  "fight-roundhouse": {
+    "label": "Roundhouse Kick",
+    "section": "Fighting Poses v1",
+    "spineBend": -6,
+    "spineSide": 15,
+    "spineTwist": 15,
+    "right": {
+      "hip": -65,
+      "knee": 22,
+      "ankle": -55,
+      "hipAbd": 40,
+      "shoulder": -20,
+      "shoulderAbd": 40,
+      "elbow": -90,
+      "wrist": -5
+    },
+    "left": {
+      "hip": 0,
+      "knee": 10,
+      "ankle": -10,
+      "hipAbd": 2,
+      "shoulder": -55,
+      "shoulderAbd": 8,
+      "elbow": -135,
+      "wrist": -10
+    }
+  },
+  "fight-side-kick": {
+    "label": "Side Kick",
+    "section": "Fighting Poses v1",
+    "spineSide": 22,
+    "spineTwist": 25,
+    "right": {
+      "hip": -10,
+      "knee": 8,
+      "ankle": -35,
+      "hipAbd": 70,
+      "shoulder": -40,
+      "shoulderAbd": 15,
+      "elbow": -130,
+      "wrist": -10
+    },
+    "left": {
+      "hip": 0,
+      "knee": 14,
+      "ankle": -14,
+      "hipAbd": 2,
+      "shoulder": -60,
+      "shoulderAbd": 8,
+      "elbow": -120,
+      "wrist": -10
+    }
+  },
+  "fight-block-tight": {
+    "label": "Tight Guard, Blocking",
+    "section": "Fighting Poses v1",
+    "spineBend": 18,
+    "spineTwist": 10,
+    "right": {
+      "hip": 25,
+      "knee": 12,
+      "ankle": -22,
+      "hipAbd": 6,
+      "shoulder": -70,
+      "shoulderAbd": 6,
+      "elbow": -150,
+      "wrist": -10
+    },
+    "left": {
+      "hip": -40,
+      "knee": 60,
+      "ankle": -20,
+      "hipAbd": 6,
+      "shoulder": -70,
+      "shoulderAbd": 6,
+      "elbow": -150,
+      "wrist": -10
+    }
+  },
+  "fight-horse-punch": {
+    "label": "Horse Stance Punch",
+    "section": "Fighting Poses v1",
+    "right": {
+      "hip": -65,
+      "knee": 72,
+      "ankle": -7,
+      "hipAbd": 38,
+      "shoulder": 20,
+      "shoulderAbd": 4,
+      "elbow": -140,
+      "wrist": 0
+    },
+    "left": {
+      "hip": -65,
+      "knee": 72,
+      "ankle": -7,
+      "hipAbd": 38,
+      "shoulder": -90,
+      "shoulderAbd": 4,
+      "elbow": -8,
+      "wrist": -5
+    }
+  },
+  "fight-wrestler": {
+    "label": "Wrestler's Stance",
+    "section": "Fighting Poses v1",
+    "spineBend": 38,
+    "spineTwist": 8,
+    "right": {
+      "hip": -45,
+      "knee": 88,
+      "ankle": -33,
+      "hipAbd": 24,
+      "shoulder": -55,
+      "shoulderAbd": 22,
+      "elbow": -75,
+      "wrist": -20
+    },
+    "left": {
+      "hip": -60,
+      "knee": 80,
+      "ankle": -20,
+      "hipAbd": 24,
+      "shoulder": -55,
+      "shoulderAbd": 22,
+      "elbow": -75,
+      "wrist": -20
+    }
+  },
+  "fight-flying-kick": {
+    "label": "Flying Kick",
+    "section": "Fighting Poses v1",
+    "spineBend": -18,
+    "spineTwist": 8,
+    "right": {
+      "hip": -75,
+      "knee": 10,
+      "ankle": -60,
+      "hipAbd": 4,
+      "shoulder": -25,
+      "shoulderAbd": 60,
+      "elbow": -70,
+      "wrist": -5
+    },
+    "left": {
+      "hip": -70,
+      "knee": 125,
+      "ankle": 15,
+      "hipAbd": 5,
+      "shoulder": 15,
+      "shoulderAbd": 65,
+      "elbow": -40,
+      "wrist": -5
+    }
+  },
+  "_jointEdits": {
+    "pose": "fight-guard-orthodox",
+    "manualJointEdits": {}
+  },
+  "_handWristOverrides": {
+    "byPose": {}
+  },
+  "_wristPins": {},
+  "_wristAttachments": {}
+}
