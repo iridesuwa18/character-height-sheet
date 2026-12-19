@@ -1086,13 +1086,16 @@ function compBuildUI3D() {
         <div class="cp-ctl"><button type="button" class="je-bottom-btn je-apply cp-wide-btn" onclick="exportCompositionImage3D(this)">${IC.image}<span>Save image</span></button></div>
         <div class="cp-lab" style="margin:6px 0 4px">Turntable: Front, Side Left, Side Right, Back (turns Model rotation Y only)</div>
         <div class="cp-ctl"><button type="button" class="je-bottom-btn cp-wide-btn" id="cpTurnBtn" onclick="compTurntableExport3D(this)">${IC.image}<span>Save 4 turntable images (.zip)</span></button></div>
-        <div class="cp-status" id="cpExportStatus"></div>`)}
+        <div class="cp-status" id="cpExportStatus"></div>
+        <div class="cp-status" id="cpAutoStatus"></div>`)}
       <div class="cp-row cp-wide cp-presets"><div class="cp-body"><div class="cp-lab">Presets (GitHub · presets/composition)</div>
         <div class="cp-ctl"><input type="text" id="cpPresetName" placeholder="Preset name, e.g. hero-closeup" maxlength="80">
           <button type="button" class="je-bottom-btn je-apply cp-small" id="cpSaveBtn" onclick="saveCompositionPreset3D()" title="Save preset">${IC.upload}<span>Save</span></button></div>
         <div class="cp-ctl"><select id="cpPresetList" onfocus="refreshCompositionPresets3D()"><option value="">— Choose preset —</option></select>
           <button type="button" class="je-bottom-btn cp-small cp-sq" onclick="refreshCompositionPresets3D()" aria-label="Refresh list" title="Refresh list">${IC.refresh}</button>
           <button type="button" class="je-bottom-btn cp-small" onclick="loadCompositionPreset3D()" title="Load preset">${IC.download}<span>Load</span></button></div>
+        <div class="cp-ctl"><button type="button" class="je-bottom-btn cp-small" onclick="compRenamePreset3D()" title="Rename the chosen preset"><span>Rename</span></button>
+          <button type="button" class="je-bottom-btn cp-small" onclick="compDeletePreset3D()" title="Delete the chosen preset"><span>Delete</span></button></div>
         <div class="cp-status" id="cpPresetStatus"></div></div></div>
     </div>
     <div class="cp-actions">
@@ -1253,6 +1256,7 @@ function compSaveImage3D(btn, mode, opts) {
         setTimeout(() => URL.revokeObjectURL(a.href), 30000);
         compExportStatus3D('Saved ' + r.w + ' × ' + r.h + ' px ' + (mode === 'grid' ? 'grid PNG (transparent)' : isPng ? 'PNG' + (compExport3D.transparent ? ' (transparent)' : '') : 'JPG') + (r.scaled ? ' — scaled down to fit this device' : ''), 'ok');
         flash('Saved');
+        if (mode === 'model' && opts) compAutoSave3D({ grid: !!opts.grid, horizon: !!opts.horizon }); // keep a preset of what was just saved
         if (opts && typeof opts.onDone === 'function') opts.onDone();
       }, isPng ? 'image/png' : 'image/jpeg', 0.95);
     } catch (e) {
@@ -1622,6 +1626,20 @@ function compApplyPreset3D(data) {
     if (typeof data.locks.pan === 'boolean') compLocks3D.panX = compLocks3D.panY = data.locks.pan;
     if (typeof data.locks.mrot === 'boolean') compLocks3D.mrx = compLocks3D.mry = compLocks3D.mrz = data.locks.mrot;
   }
+  // Auto-saves also remember the main character's Height settings, the pose and the image options.
+  if (data && data.body && typeof applyBodyState === 'function') {
+    try {
+      applyBodyState(data.body);
+      if (typeof data.bodyName === 'string' && data.bodyName && typeof ghLoadedBodyPresetName === 'string') ghLoadedBodyPresetName = data.bodyName;
+    } catch (e) { console.error(e); }
+  }
+  if (data && data.pose && typeof POSES3D !== 'undefined' && POSES3D[data.pose] && data.pose !== currentPose3D) {
+    setPose3D(data.pose); compPoseChanged3D = true; compUpdatePoseLabel3D();
+  }
+  if (data && data.export) {
+    if (data.export.fmt === 'png' || data.export.fmt === 'jpg') compExport3D.fmt = data.export.fmt;
+    if (typeof data.export.transparent === 'boolean') compExport3D.transparent = data.export.transparent;
+  }
   if (data && data.chars) compCharsFromData3D(data.chars); // presets saved before multi-character scenes leave the current characters alone
   // Applied as-is: a preset never randomises the pose on load (Randomise Pose only acts on Generate/Randomise).
   generateComposition3D({ skipPose: true });
@@ -1643,6 +1661,177 @@ async function loadCompositionPreset3D() {
   } catch (err) {
     compStatus3D('GitHub load failed: ' + err.message, 'err');
   }
+}
+
+// ── Auto-save on every image save + rename / delete presets ─────────────────
+// Every image saved from the preview also writes a composition preset ("auto save N - <height sheet name>") into
+// the presets folder: canvas + framing settings, the extra characters, the pose, the main character's Height
+// settings, and the grid / horizon choices used for the image. Loading it brings that exact scene back.
+// A fingerprint of everything that affects the image is stored inside the file, so saving the same thing again
+// (same settings, pose and character) never creates a duplicate.
+const COMP_FP_CACHE_KEY_3D = 'compAutoFpCache';
+let compAutoBusy3D = false;
+
+function compAutoStatus3D(msg, kind) {
+  const el = document.getElementById('cpAutoStatus'); if (!el) return;
+  el.textContent = msg || '';
+  el.style.color = kind === 'err' ? '#ff4d4d' : kind === 'ok' ? '#4cd964' : 'var(--muted)';
+}
+function compStable3D(v) { // JSON with sorted keys, so equal data always gives equal text
+  if (Array.isArray(v)) return '[' + v.map(compStable3D).join(',') + ']';
+  if (v && typeof v === 'object') return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + compStable3D(v[k])).join(',') + '}';
+  return JSON.stringify(v === undefined ? null : v);
+}
+function compHash3D(str) { // cyrb53
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0, ch; i < str.length; i++) { ch = str.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16) + '-' + str.length.toString(16);
+}
+const compCleanName3D = (n) => String(n || '').trim().replace(/\.json$/i, '').replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, ' ');
+function compFpCacheLoad3D() { try { return JSON.parse(localStorage.getItem(COMP_FP_CACHE_KEY_3D) || '{}') || {}; } catch (e) { return {}; } }
+function compFpCacheSave3D(c) {
+  try {
+    const keys = Object.keys(c); if (keys.length > 600) keys.slice(0, keys.length - 600).forEach(k => delete c[k]);
+    localStorage.setItem(COMP_FP_CACHE_KEY_3D, JSON.stringify(c));
+  } catch (e) { /* storage full / blocked: just refetch next time */ }
+}
+
+// Everything that decides what the saved image looks like (+ what is needed to get back to it).
+function compAutoPayload3D(o) {
+  const ap = compApplied3D || compState3D;
+  const settings = JSON.parse(JSON.stringify(ap));
+  settings.gridShow = !!(o && o.grid); settings.horizonShow = !!(o && o.horizon); // what the saved image actually had
+  const body = (typeof collectBodyState === 'function') ? collectBodyState() : null;
+  const bodyName = (typeof ghLoadedBodyPresetName === 'string') ? ghLoadedBodyPresetName : '';
+  const exp = { fmt: compExport3D.fmt, transparent: !!compExport3D.transparent };
+  const chars = compCharsToData3D();
+  const pose = (typeof currentPose3D === 'string') ? currentPose3D : '';
+  const keySettings = Object.assign({}, settings); delete keySettings.randPose; // doesn't change the image
+  const fp = compHash3D(compStable3D({ settings: keySettings, chars, pose, body, exp }));
+  return { fp, settings, chars, pose, body, bodyName, exp };
+}
+
+async function compFileFp3D(s, f) {
+  try {
+    const r = await ghFetch(ghReadUrl(s, f.path), { headers: ghHeaders(s.token) });
+    if (!r.ok) return '';
+    const d = JSON.parse(ghB64ToUtf8((await r.json()).content));
+    return (d && d._fingerprint) || '';
+  } catch (e) { return ''; }
+}
+
+async function compAutoSave3D(o) {
+  if (compAutoBusy3D) return;
+  compAutoBusy3D = true;
+  try {
+    const s = compGh3D();
+    if (!s || !s.token || !s.owner || !s.repo) { compAutoStatus3D('Auto-save skipped: add your GitHub token (Height / Faces tab → GitHub Presets) to keep a preset of each saved image.'); return; }
+    const p = compAutoPayload3D(o); // snapshot now, before anything async
+    compAutoStatus3D('Checking auto-saves…');
+    const lr = await ghFetch(ghReadUrl(s, s.folder), { headers: ghHeaders(s.token) });
+    let files = [];
+    if (lr.status !== 404) {
+      if (!lr.ok) throw new Error(lr.statusText || ('HTTP ' + lr.status));
+      files = (await lr.json()); files = (Array.isArray(files) ? files : []).filter(f => f.type === 'file' && /\.json$/i.test(f.name));
+    }
+    const cache = compFpCacheLoad3D(); let dirty = false, dup = null, maxN = 0;
+    for (const f of files) {
+      const m = /^auto save (\d+)/i.exec(f.name); if (m) maxN = Math.max(maxN, parseInt(m[1], 10));
+      if (dup) continue;
+      let fp = cache[f.sha];
+      if (fp === undefined) { fp = await compFileFp3D(s, f); cache[f.sha] = fp; dirty = true; } // each file is read once, ever
+      if (fp && fp === p.fp) dup = f;
+    }
+    if (dirty) compFpCacheSave3D(cache);
+    if (dup) { compAutoStatus3D(`Already saved as "${dup.name.replace(/\.json$/i, '')}", so no new auto-save was made.`, 'ok'); return; }
+
+    const lower = new Set(files.map(f => f.name.toLowerCase()));
+    const tag = compCleanName3D(p.bodyName);
+    let n = maxN + 1, name;
+    do { name = 'auto save ' + n + (tag ? ' - ' + tag : ''); n++; } while (lower.has((name + '.json').toLowerCase()));
+    const data = {
+      _type: 'composition', _name: name, _auto: true, _fingerprint: p.fp, _savedAt: new Date().toISOString(), version: 2,
+      settings: p.settings, locks: JSON.parse(JSON.stringify(compLocks3D)), chars: p.chars,
+      pose: p.pose, body: p.body, bodyName: p.bodyName, export: p.exp,
+    };
+    const path = `${s.folder}/${name}.json`;
+    const put = await ghFetch(compApiUrl3D(s, path), { method: 'PUT', headers: ghHeaders(s.token),
+      body: JSON.stringify({ message: `Auto-save composition: ${name}`, content: ghUtf8ToB64(JSON.stringify(data, null, 2)), branch: s.branch }) });
+    if (!put.ok) { const ej = await put.json().catch(() => ({})); throw new Error(ej.message || put.statusText); }
+    try { const pj = await put.json(); if (pj && pj.content && pj.content.sha) { cache[pj.content.sha] = p.fp; compFpCacheSave3D(cache); } } catch (e) { /* cache only */ }
+    compAutoStatus3D(`Auto-saved as "${name}".`, 'ok');
+    refreshCompositionPresets3D(path);
+  } catch (e) {
+    console.error('Auto-save failed', e);
+    compAutoStatus3D('Auto-save failed: ' + (e && e.message ? e.message : e), 'err');
+  } finally {
+    compAutoBusy3D = false;
+  }
+}
+
+// ── Rename / delete the preset chosen in the list ───────────────────────────
+function compSelectedPreset3D() {
+  const sel = document.getElementById('cpPresetList');
+  const path = sel && sel.value;
+  if (!path) { compStatus3D('Choose a preset first.', 'err'); return null; }
+  const s = compGh3D();
+  if (!s || !s.token || !s.owner || !s.repo) { compStatus3D('Enter your GitHub token, owner and repo first (Height / Faces tab → GitHub Presets).', 'err'); return null; }
+  const opt = sel.options[sel.selectedIndex];
+  return { s, path, label: opt ? opt.text : path.split('/').pop().replace(/\.json$/i, '') };
+}
+async function compGetFile3D(s, path) {
+  const r = await ghFetch(ghReadUrl(s, path), { headers: ghHeaders(s.token) });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(r.statusText || ('HTTP ' + r.status));
+  return r.json();
+}
+async function compDeleteFile3D(s, path, sha, message) {
+  const r = await ghFetch(compApiUrl3D(s, path), { method: 'DELETE', headers: ghHeaders(s.token), body: JSON.stringify({ message, sha, branch: s.branch }) });
+  if (!r.ok) { const ej = await r.json().catch(() => ({})); throw new Error(ej.message || r.statusText); }
+}
+
+async function compDeletePreset3D() {
+  const t = compSelectedPreset3D(); if (!t) return;
+  if (!confirm(`Delete the composition preset "${t.label}" from GitHub?\n\n(It stays in your repo's git history.)`)) return;
+  try {
+    const f = await compGetFile3D(t.s, t.path);
+    if (!f) throw new Error('That preset no longer exists.');
+    await compDeleteFile3D(t.s, t.path, f.sha, `Delete composition preset: ${t.label}`);
+    compStatus3D(`Deleted "${t.label}".`, 'ok');
+    const nm = document.getElementById('cpPresetName'); if (nm && nm.value === t.label) nm.value = '';
+    await refreshCompositionPresets3D('');
+  } catch (e) { compStatus3D('Delete failed: ' + e.message, 'err'); }
+}
+
+async function compRenamePreset3D() {
+  const t = compSelectedPreset3D(); if (!t) return;
+  const input = prompt('New name for this preset:', t.label);
+  if (input === null) return;
+  const nn = compCleanName3D(input);
+  if (!nn) { compStatus3D('Enter a name.', 'err'); return; }
+  if (nn === t.label) return;
+  try {
+    const lr = await ghFetch(ghReadUrl(t.s, t.s.folder), { headers: ghHeaders(t.s.token) });
+    const files = lr.ok ? await lr.json() : [];
+    if ((Array.isArray(files) ? files : []).some(f => f.name.toLowerCase() === (nn + '.json').toLowerCase() && f.path !== t.path)) {
+      compStatus3D(`A preset named "${nn}" already exists.`, 'err'); return;
+    }
+    const old = await compGetFile3D(t.s, t.path);
+    if (!old) throw new Error('That preset no longer exists.');
+    const data = JSON.parse(ghB64ToUtf8(old.content));
+    data._name = nn;
+    const newPath = `${t.s.folder}/${nn}.json`;
+    const put = await ghFetch(compApiUrl3D(t.s, newPath), { method: 'PUT', headers: ghHeaders(t.s.token),
+      body: JSON.stringify({ message: `Rename composition preset: ${t.label} → ${nn}`, content: ghUtf8ToB64(JSON.stringify(data, null, 2)), branch: t.s.branch }) });
+    if (!put.ok) { const ej = await put.json().catch(() => ({})); throw new Error(ej.message || put.statusText); }
+    try { await compDeleteFile3D(t.s, t.path, old.sha, `Rename composition preset: remove old "${t.label}"`); }
+    catch (e) { compStatus3D(`Copied to "${nn}" but could not remove the old one: ${e.message}`, 'err'); await refreshCompositionPresets3D(newPath); return; }
+    const nmEl = document.getElementById('cpPresetName'); if (nmEl) nmEl.value = nn;
+    compStatus3D(`Renamed to "${nn}".`, 'ok');
+    await refreshCompositionPresets3D(newPath);
+  } catch (e) { compStatus3D('Rename failed: ' + e.message, 'err'); }
 }
 
 // ── Open / close ────────────────────────────────────────────────────────────
