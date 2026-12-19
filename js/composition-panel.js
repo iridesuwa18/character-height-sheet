@@ -1073,7 +1073,7 @@ function compBuildUI3D() {
         <div class="cp-ctl">${slider('cpGrid', 'gridLines', 2, 60)}</div>
         <div class="cp-lab" style="margin:6px 0 4px">Planes (back / side = the walls behind the model)</div>
         <div class="cp-ctl cp-seg"><button type="button" class="je-mode-btn" id="cpGridFloor" onclick="compSet3D('gridFloor', !compState3D.gridFloor)">Floor</button><button type="button" class="je-mode-btn" id="cpGridBack" onclick="compSet3D('gridBack', !compState3D.gridBack)">Back</button><button type="button" class="je-mode-btn" id="cpGridSide" onclick="compSet3D('gridSide', !compState3D.gridSide)">Side</button></div>
-        <div class="cp-lab" style="margin:6px 0 4px">Grid + horizon in saved image</div>
+        <div class="cp-lab" style="margin:6px 0 4px">Grid + horizon in turntable images (single saves ask in the preview)</div>
         <div class="cp-ctl cp-seg"><button type="button" class="je-mode-btn" id="cpGridImgYes" onclick="compSetExport3D('grid', true)">Yes</button><button type="button" class="je-mode-btn" id="cpGridImgNo" onclick="compSetExport3D('grid', false)">No</button></div>
         <div class="cp-ctl"><button type="button" class="je-bottom-btn cp-wide-btn" onclick="exportCompositionImage3D(this, 'grid')">${IC.image}<span>Save grid + horizon only (transparent PNG)</span></button></div>`)}
       ${row('Randomise pose', null, `
@@ -1148,12 +1148,14 @@ function compExportStatus3D(msg, kind) {
 }
 
 // Renders the framed composition into an RGBA ImageData (top-down). Returns {imageData, w, h, scaled}.
-function compRenderToImageData3D(transparent, mode) {
+function compRenderToImageData3D(transparent, mode, opts) {
+  opts = opts || {}; // { grid, horizon } override the saved-image defaults; maxDim shrinks the render (preview)
   mode = mode || 'model'; // 'model' (posed body, grid optional) | 'grid' (perspective grid only)
   const ap = compApplied3D;
   const maxTex = renderer3D.capabilities.maxTextureSize || 4096;
   let w = ap.b, h = ap.h, k = 1;
   k = Math.min(1, maxTex / Math.max(w, h), Math.sqrt(COMP_EXPORT_MAX_PIXELS_3D / (w * h)));
+  if (opts.maxDim) k = Math.min(k, opts.maxDim / Math.max(w, h));
   const scaled = k < 1;
   if (scaled) { w = Math.max(1, Math.floor(w * k)); h = Math.max(1, Math.floor(h * k)); }
 
@@ -1168,7 +1170,9 @@ function compRenderToImageData3D(transparent, mode) {
     if (o === poseRootGroup3D || o === compCharsRoot3D || o === compGridGroup3D || o.isLight || !o.visible) return;
     o.visible = false; hidden.push(o);
   });
-  const wantGrid = mode === 'grid' || compExport3D.grid;
+  const wantGrid = mode === 'grid' || (typeof opts.grid === 'boolean' ? opts.grid : compExport3D.grid);
+  const wantHorizon = mode === 'grid' ? compState3D.horizonShow
+    : (typeof opts.horizon === 'boolean' ? opts.horizon : (compExport3D.grid && compState3D.horizonShow));
   const prevGridVis = compGridGroup3D ? compGridGroup3D.visible : false;
   const prevPoseVis = poseRootGroup3D.visible;
   const prevCharsVis = compCharsRoot3D ? compCharsRoot3D.visible : false;
@@ -1178,7 +1182,7 @@ function compRenderToImageData3D(transparent, mode) {
     camera3D.aspect = w / h; camera3D.updateProjectionMatrix();
     if (transparent) scene3D.background = null;
     renderer3D.setScissorTest(false);
-    compGridUpdate3D(wantGrid, wantGrid && compState3D.horizonShow);
+    compGridUpdate3D(wantGrid, wantHorizon);
     renderer3D.setRenderTarget(rt);
     renderer3D.setClearColor(0x000000, 0);
     renderer3D.clear();
@@ -1214,7 +1218,15 @@ function compRenderToImageData3D(transparent, mode) {
   return { imageData: new ImageData(out, w, h), w, h, scaled };
 }
 
+// Normal save buttons open the preview first; the grid-only button still saves straight away.
 function exportCompositionImage3D(btn, mode) {
+  mode = mode === 'grid' ? 'grid' : 'model';
+  if (!compActive3D || !compApplied3D) return;
+  if (mode === 'model') { compOpenPreview3D(); return; }
+  compSaveImage3D(btn, mode);
+}
+
+function compSaveImage3D(btn, mode, opts) {
   mode = mode === 'grid' ? 'grid' : 'model';
   if (!compActive3D || !compApplied3D) return;
   const label = btn && btn.querySelector('span');
@@ -1228,7 +1240,7 @@ function exportCompositionImage3D(btn, mode) {
   // Let the "Saving…" label paint before the heavy render.
   setTimeout(() => {
     try {
-      const r = compRenderToImageData3D(wantTransparent, mode);
+      const r = compRenderToImageData3D(wantTransparent, mode, opts);
       const cv = document.createElement('canvas'); cv.width = r.w; cv.height = r.h;
       cv.getContext('2d').putImageData(r.imageData, 0, 0);
       cv.toBlob(blob => {
@@ -1241,6 +1253,7 @@ function exportCompositionImage3D(btn, mode) {
         setTimeout(() => URL.revokeObjectURL(a.href), 30000);
         compExportStatus3D('Saved ' + r.w + ' × ' + r.h + ' px ' + (mode === 'grid' ? 'grid PNG (transparent)' : isPng ? 'PNG' + (compExport3D.transparent ? ' (transparent)' : '') : 'JPG') + (r.scaled ? ' — scaled down to fit this device' : ''), 'ok');
         flash('Saved');
+        if (opts && typeof opts.onDone === 'function') opts.onDone();
       }, isPng ? 'image/png' : 'image/jpeg', 0.95);
     } catch (e) {
       console.error('Composition export failed', e);
@@ -1248,6 +1261,143 @@ function exportCompositionImage3D(btn, mode) {
       flash('Failed');
     }
   }, 60);
+}
+
+// ── Save preview ────────────────────────────────────────────────────────────
+// "Save image" first shows exactly what will be saved, with Grid / Horizon line checkboxes (they start as what the
+// composition canvas is showing right now), then Save or Cancel. The preview is rendered smaller so toggling is
+// quick; Save re-renders at the full canvas size with the same options.
+const COMP_PREVIEW_MAX_DIM_3D = 1100;
+let compPreviewOpen3D = false;
+let compPreviewToken3D = 0;
+
+function compPreviewBuild3D() {
+  if (document.getElementById('jeCompPreview')) return;
+  const st = document.createElement('style');
+  st.id = 'cpPreviewStyle';
+  st.textContent = `
+    #jeCompPreview { position: fixed; inset: 0; z-index: 10050; display: none; flex-direction: column; box-sizing: border-box;
+      padding: max(10px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom)); background: rgba(8,8,10,0.94); color: var(--text); font-family: 'Space Mono', monospace; }
+    #jeCompPreview.open { display: flex; }
+    #jeCompPreview .cpv-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+    #jeCompPreview .cpv-x { width: 36px; height: 36px; padding: 0; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 20px; line-height: 1; cursor: pointer; }
+    #jeCompPreview .cpv-stage { position: relative; flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    #jeCompPreview canvas { display: block; border: 1px solid var(--border); box-sizing: border-box; }
+    #jeCompPreview canvas.checker { background-color: #2a2a2e; background-image: linear-gradient(45deg, #3a3a40 25%, transparent 25%, transparent 75%, #3a3a40 75%), linear-gradient(45deg, #3a3a40 25%, transparent 25%, transparent 75%, #3a3a40 75%); background-size: 16px 16px; background-position: 0 0, 8px 8px; }
+    #jeCompPreview .cpv-busy { position: absolute; font-size: 11px; color: var(--muted); display: none; padding: 6px 10px; border-radius: 8px; background: rgba(0,0,0,0.7); }
+    #jeCompPreview .cpv-info { font-size: 10px; color: var(--muted); text-align: center; margin: 8px 0 2px; min-height: 14px; }
+    #jeCompPreview .cpv-note { font-size: 10px; color: #ffb347; text-align: center; min-height: 14px; margin-bottom: 4px; }
+    #jeCompPreview .cpv-opts { display: flex; gap: 8px; margin: 6px 0 8px; }
+    #jeCompPreview .cpv-check { flex: 1 1 0; display: flex; align-items: center; gap: 10px; padding: 8px 10px; min-height: 44px; border: 1px solid var(--border); border-radius: 8px;
+      background: var(--surface); cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent; font-size: 11px; color: var(--text); text-transform: none; letter-spacing: 0; }
+    #jeCompPreview .cpv-check.on { border-color: var(--accent-gold); background: rgba(240,192,64,0.12); }
+    #jeCompPreview .cpv-check input[type=checkbox] { -webkit-appearance: none; appearance: none; flex: 0 0 24px; width: 24px; height: 24px; min-width: 24px; margin: 0; padding: 0;
+      border: 2px solid var(--muted); border-radius: 6px; background: transparent; position: relative; cursor: pointer; }
+    #jeCompPreview .cpv-check input[type=checkbox]:checked { background: var(--accent-gold); border-color: var(--accent-gold); }
+    #jeCompPreview .cpv-check input[type=checkbox]:checked::after { content: ''; position: absolute; left: 7px; top: 2px; width: 5px; height: 11px; border: solid #0d0d0f; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
+    #jeCompPreview .cpv-check .cpv-txt { flex: 1 1 auto; }
+    #jeCompPreview .cpv-check .cpv-state { font-size: 9px; font-weight: 700; padding: 2px 6px; border-radius: 4px; border: 1px solid var(--border); color: var(--muted); }
+    #jeCompPreview .cpv-check.on .cpv-state { border-color: var(--accent-gold); color: var(--accent-gold); }
+    #jeCompPreview .cpv-actions { display: flex; gap: 8px; }
+    #jeCompPreview .cpv-actions button { flex: 1 1 0; height: 44px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: 700 12px 'Space Mono', monospace; cursor: pointer; }
+    #jeCompPreview .cpv-actions button.primary { background: var(--accent-gold); border-color: var(--accent-gold); color: #0d0d0f; }
+    #jeCompPreview .cpv-actions button:disabled { opacity: .5; cursor: default; }
+  `;
+  document.head.appendChild(st);
+  const el = document.createElement('div');
+  el.id = 'jeCompPreview'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Image preview');
+  el.innerHTML = `
+    <div class="cpv-head"><span>Preview</span><button type="button" class="cpv-x" id="cpvX" aria-label="Close preview">×</button></div>
+    <div class="cpv-stage" id="cpvStage"><canvas id="cpvCanvas"></canvas><div class="cpv-busy" id="cpvBusy">Rendering…</div></div>
+    <div class="cpv-info" id="cpvInfo"></div>
+    <div class="cpv-note" id="cpvNote"></div>
+    <div class="cpv-opts">
+      <label class="cpv-check" id="cpvGridLab"><input type="checkbox" id="cpvGrid"><span class="cpv-txt">Grid</span><span class="cpv-state">OFF</span></label>
+      <label class="cpv-check" id="cpvHorLab"><input type="checkbox" id="cpvHorizon"><span class="cpv-txt">Horizon line</span><span class="cpv-state">OFF</span></label>
+    </div>
+    <div class="cpv-actions"><button type="button" id="cpvCancel">Cancel</button><button type="button" class="primary" id="cpvSave"><span>Save image</span></button></div>`;
+  document.body.appendChild(el);
+  const $ = (id) => document.getElementById(id);
+  $('cpvX').onclick = $('cpvCancel').onclick = compPreviewClose3D;
+  $('cpvGrid').onchange = $('cpvHorizon').onchange = () => compPreviewRender3D();
+  $('cpvSave').onclick = () => compPreviewSave3D($('cpvSave'));
+  window.addEventListener('resize', () => { if (compPreviewOpen3D) compPreviewFit3D(); });
+}
+
+function compPreviewOpts3D() {
+  return { grid: !!document.getElementById('cpvGrid').checked, horizon: !!document.getElementById('cpvHorizon').checked };
+}
+function compPreviewFit3D() {
+  const cv = document.getElementById('cpvCanvas'), stage = document.getElementById('cpvStage');
+  if (!cv || !stage || !cv.width || !cv.height) return;
+  const k = Math.min(stage.clientWidth / cv.width, stage.clientHeight / cv.height);
+  cv.style.width = Math.max(1, Math.floor(cv.width * k)) + 'px';
+  cv.style.height = Math.max(1, Math.floor(cv.height * k)) + 'px';
+}
+function compPreviewSyncChecks3D() {
+  [['cpvGrid', 'cpvGridLab'], ['cpvHorizon', 'cpvHorLab']].forEach(([i, l]) => {
+    const inp = document.getElementById(i), lab = document.getElementById(l);
+    lab.classList.toggle('on', inp.checked);
+    lab.querySelector('.cpv-state').textContent = inp.checked ? 'ON' : 'OFF';
+  });
+}
+
+function compPreviewRender3D() {
+  if (!compPreviewOpen3D || !compApplied3D) return;
+  compPreviewSyncChecks3D();
+  const myToken = ++compPreviewToken3D;
+  const busy = document.getElementById('cpvBusy'); busy.style.display = 'block';
+  const opts = compPreviewOpts3D();
+  const isPng = compExport3D.fmt === 'png';
+  const transparent = isPng && compExport3D.transparent;
+  // Let the checkbox repaint before the (synchronous) render.
+  setTimeout(() => {
+    if (myToken !== compPreviewToken3D || !compPreviewOpen3D) return;
+    try {
+      const r = compRenderToImageData3D(transparent, 'model', { grid: opts.grid, horizon: opts.horizon, maxDim: COMP_PREVIEW_MAX_DIM_3D });
+      const cv = document.getElementById('cpvCanvas');
+      cv.width = r.w; cv.height = r.h;
+      cv.getContext('2d').putImageData(r.imageData, 0, 0);
+      cv.classList.toggle('checker', transparent);
+      compPreviewFit3D();
+      const ap = compApplied3D;
+      document.getElementById('cpvInfo').textContent = `${isPng ? 'PNG' : 'JPG'} · ${transparent ? 'transparent' : 'solid background'} · saves at ${ap.b} × ${ap.h} px`;
+      const note = (opts.horizon && compHorizonInfo3D && compHorizonInfo3D.outside)
+        ? 'The horizon line is outside this framing, so it will not appear in the image.' : '';
+      document.getElementById('cpvNote').textContent = note;
+    } catch (e) {
+      console.error('Preview failed', e);
+      document.getElementById('cpvNote').textContent = 'Preview failed: ' + (e && e.message ? e.message : e);
+    } finally {
+      busy.style.display = 'none';
+    }
+  }, 30);
+}
+
+function compPreviewKey3D(e) { if (e.key === 'Escape') compPreviewClose3D(); }
+function compOpenPreview3D() {
+  if (!compActive3D || !compApplied3D) return;
+  compPreviewBuild3D();
+  // Start from what the composition canvas shows right now, so "what you see" is what you get.
+  document.getElementById('cpvGrid').checked = !!compState3D.gridShow;
+  document.getElementById('cpvHorizon').checked = !!compState3D.horizonShow;
+  document.getElementById('cpvSave').disabled = false;
+  document.getElementById('cpvNote').textContent = '';
+  compPreviewOpen3D = true;
+  document.getElementById('jeCompPreview').classList.add('open');
+  document.addEventListener('keydown', compPreviewKey3D);
+  compPreviewRender3D();
+}
+function compPreviewClose3D() {
+  compPreviewOpen3D = false; compPreviewToken3D++;
+  const el = document.getElementById('jeCompPreview'); if (el) el.classList.remove('open');
+  document.removeEventListener('keydown', compPreviewKey3D);
+  requestRender3D(4);
+}
+function compPreviewSave3D(btn) {
+  if (!compPreviewOpen3D) return;
+  const o = compPreviewOpts3D();
+  compSaveImage3D(btn, 'model', { grid: o.grid, horizon: o.horizon, onDone: compPreviewClose3D });
 }
 
 // ── Minimal ZIP writer (store-only, no library) ─────────────────────────────
